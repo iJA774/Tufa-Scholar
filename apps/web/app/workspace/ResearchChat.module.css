@@ -454,3 +454,18 @@
 @media (prefers-reduced-motion: reduce) { .researchNotice, .researchNoticeClosing { animation: none; } }
 
 @media (max-width: 760px) { .researchNotice { top: 89px; } }
+
+.studyHeading { display:flex; align-items:center; gap:12px; min-width:0 }
+.studyHeading small { font-size:11px; color:#b4abc9 }
+.studyEmblem { position:relative; flex:none; width:35px; height:35px }
+.studyEmblem > div { width:100%; height:100%; margin:0; border-radius:50% }
+.studyEmblem svg { width:24px; height:24px }
+.studyEmblem::after { content:""; position:absolute; inset:0; border-radius:50%; border:1px solid #9088b9 }
+.studyEmblem[data-stage="researcher"]::after,.studyEmblem[data-stage="background_investigator"]::after { border-top:2px solid #8edaca; animation:studyScan 2s linear infinite }
+.studyEmblem[data-stage="analyst"]::after,.studyEmblem[data-stage="planner"]::after,.studyEmblem[data-stage="reporter"]::after { border-color:transparent #c3b0ff; animation:studyMerge 1.9s ease-in-out infinite }
+.studyEmblem:is([data-status="completed"],[data-status="succeeded"],[data-status="success"])::after { border:1px solid #90cdbd; animation:none }
+.studyEmblem:is([data-status="failed"],[data-status="interrupted"])::after { border:1px solid #ddb596; animation:none }
+.studyEmblem[data-motion="false"]::after { animation:none }
+@keyframes studyScan { to { transform:rotate(1turn) } }
+@keyframes studyMerge { 50% { transform:rotate(95deg) scale(.88) } }
+@media(prefers-reduced-motion:reduce) { .studyEmblem::after { animation:none!important } }

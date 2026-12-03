@@ -1,9 +1,8 @@
 "use client";
 
 import { type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, useEffect, useId, useRef, useState } from "react";
-import ReactMarkdown from "react-markdown";
+import ReportReader from "./ReportReader";
 import { createPortal } from "react-dom";
-import remarkGfm from "remark-gfm";
 import { useRunPolling } from "../hooks/useRunPolling";
 import { useRunEvents } from "../hooks/useRunEvents";
 import { buildModelPreviews, type RunEvent } from "../hooks/runEvents";
@@ -13,7 +12,7 @@ import type { ModelChoice, ReportFormat, ResearchDepth, RelevanceFilter } from "
 import { webSourceLabel } from "./sourceLabels";
 import HeroEmblem from "./HeroEmblem";
 import ResearchPanel from "./ResearchPanel";
-import { displayReport, hasTitleOnlyReferences, reportEvidenceIds, reportLink, safeRunError } from "./reportDisplay";
+import { displayReport, hasTitleOnlyReferences, reportEvidenceIds, safeRunError } from "./reportDisplay";
 import styles from "./ResearchChat.module.css";
 
 const statusText: Record<string, string> = {
@@ -327,6 +326,9 @@ export default function ResearchChat({
   const submittedConversationRef = useRef<number | undefined>(undefined);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const messagesElement = useRef<HTMLDivElement>(null);
+  const largeEmblem = useRef<HTMLDivElement>(null);
+  const smallEmblem = useRef<HTMLSpanElement>(null);
+  const departure = useRef<DOMRect | undefined>(undefined);
   const progressToggle = useRef<HTMLButtonElement>(null);
   const progressCloseButton = useRef<HTMLButtonElement>(null);
   const activeRun = run && ["queued", "pending", "running"].includes(run.status);
@@ -559,6 +561,7 @@ export default function ResearchChat({
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!query.trim() || busy || projectLoading || activeRun) return;
+    departure.current = largeEmblem.current?.getBoundingClientRect();
     const question = query.trim();
     const submittedConversation = conversationId;
     const marker = selectionEpoch.current;
@@ -684,6 +687,20 @@ export default function ResearchChat({
     { text: "视觉语言模型在科研中有哪些新应用？", prompt: "总结视觉语言模型在科研工作中的典型应用与发展趋势。", tone: "pink", icon: "▤" },
   ];
 
+  useEffect(() => {
+    const from = departure.current;
+    const badge = smallEmblem.current;
+    if (!from || !badge) return;
+    departure.current = undefined;
+    if (!ambient || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const to = badge.getBoundingClientRect();
+    const motion = badge.animate([
+      {transform: `translate(${from.x + from.width/2 - to.x - to.width/2}px, ${from.y - to.y}px) scale(1.6)`},
+      {transform: "none"}
+    ], {duration: 440, easing: "ease-out"});
+    return () => motion.cancel();
+  }, [hasConversation, ambient]);
+
   return <main className={`${styles.workspace} ${hasConversation ? styles.workspaceConversation : ""} ${density === "compact" ? styles.compact : ""} ${progressRun ? styles.workspaceResearchLayout : ""} ${progressRun && researchPanelOpen ? styles.workspaceWithPanel : ""}`}>
     {noticeVisible && typeof document !== "undefined" && createPortal(<div className={`${styles.researchNotice} ${closingNotice ? styles.researchNoticeClosing : ""}`}>
       <div role="status" aria-live="polite"><strong>{failed ? "研究任务未完成" : "报告已降级"}</strong><p>{noticeMessage}</p><p>{noticeSuggestion}</p></div>
@@ -692,11 +709,13 @@ export default function ResearchChat({
     <div className={styles.chatColumn}>
     {!hasConversation ? <section className={styles.welcome} aria-label="开始一项新研究">
       <div className={`${styles.heroLight} ${!ambient ? styles.heroLightMuted : ""}`} aria-hidden="true" />
-      <HeroEmblem ambient={ambient} />
+      <div ref={largeEmblem}><HeroEmblem ambient={ambient} /></div>
       <h1>今天，想<span>研究</span>什么？</h1>
     </section> : <section className={styles.conversation} aria-label="当前研究对话">
       <div className={styles.conversationTop}>
-        <div><h2>{conversationTitle || "新的研究"}</h2></div>
+        <div className={styles.studyHeading}><span ref={smallEmblem} className={styles.studyEmblem} data-stage={run?.stage} data-status={run?.status} data-motion={ambient}>
+          <HeroEmblem ambient={false} /></span><div><h2>{conversationTitle || "新的研究"}</h2>
+          {run && <small>{activeRun ? stageLabel(run) : fallbackEvent ? "报告已降级" : statusText[run.status] || run.status}</small>}</div></div>
         <div className={styles.conversationActions}>
           {progressRun && !researchPanelOpen && <button ref={progressToggle} className={styles.progressOpen} type="button" onClick={openProgressPanel}><svg className={styles.iconSmall} viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h7" /></svg>研究进度</button>}
           <button className={styles.conversationNew} type="button" onClick={onNewStudy}><svg className={styles.iconSmall} viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>新研究</button>
@@ -714,14 +733,8 @@ export default function ResearchChat({
               <div className={styles.messageLabel}>{message.role === "user" ? "你" : `TUFA · ${modeText(messageRun?.research_mode)}`}</div>
               {message.role === "assistant" && message.run_id && <ResearchActivity items={messageRun?.subtasks} />}
               <div className={`${styles.messageContent} ${message.metadata?.report_id ? styles.messageMarkdown : ""}`}>
-                {message.role === "assistant" && message.metadata?.report_id ? <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={{
-                  h2: ({ node, children }) => <h2 className={node?.children.length === 1 && node.children[0].type === "text" && node.children[0].value === "参考文献" ? styles.referencesHeading : undefined}>{children}</h2>,
-                  a: ({ href, children }) => {
-                    const safeHref = reportLink(href);
-                    return safeHref ? <a href={safeHref} target="_blank" rel="noopener noreferrer">{children}</a> : <span>{children}</span>;
-                  },
-                  img: () => null,
-                }}>{displayReport(message.content, message.run_id === noticeRun?.id && !!fallbackEvent)}</ReactMarkdown> : message.content}
+                {message.role === "assistant" && message.metadata?.report_id ? <ReportReader key={message.id} title={conversationTitle || undefined} evidence={message.metadata.evidence}
+                  content={displayReport(message.content, message.run_id === noticeRun?.id && !!fallbackEvent)}/> : message.content}
               </div>
               {message.role === "user" && message.run_id && <div className={styles.questionActions}>
                 <button
