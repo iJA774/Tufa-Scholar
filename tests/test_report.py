@@ -122,7 +122,10 @@ class ReporterMarkdownTests(unittest.TestCase):
                  'authors': ['Researcher'], 'year': 2026, 'doi': '10.1000/example'}
         second = {**first, 'id': 'b', 'page': 6}
         web = {'id': 'c', 'title': 'Web', 'source_level': 'web_content', 'original_url': 'https://example.org/x'}
-        result = report.numbered_references('One [[c]] Two [[a]] [[b]] [[c]]', [first, second, web])
+        numbers = {}
+        result = report.numbered_references('One [[c]] Two [[a]] [[b]] [[c]]', [first, second, web],
+                                            citation_numbers=numbers)
+        self.assertEqual(numbers, {'c': 1, 'a': 2, 'b': 2})
         self.assertIn(r'One \[1\] Two \[2\] \[2\] \[1\]', result)
         self.assertIn(r'- \[1\] [Web](https://example.org/x)', result)
         self.assertIn(r'- \[2\] Study', result)
@@ -168,7 +171,7 @@ class ReporterMarkdownTests(unittest.TestCase):
         self.assertIn('https://example.org/report?title=Useful', published['content'])
         self.assertNotIn('Markdown 字符区间', published['content'])
         self.assertNotIn('证据 web', published['content'])
-        self.assertEqual(published['evidence'], evidence)
+        self.assertEqual(published['evidence'], [{**item, 'citation_number': 1} for item in evidence])
         self.assertNotIn('token=private', published['content'])
         self.assertNotIn('[[web]]', published['content'])
         self.assertNotIn('## 关键点', published['content'])

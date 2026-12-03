@@ -2298,7 +2298,11 @@ def _visible_report_evidence(items, allowed_papers):
 
 
 def _publish_report(verified):
-    return {**verified, "content": numbered_references(verified["content"], verified["evidence"])}
+    numbers = {}
+    content = numbered_references(verified["content"], verified["evidence"], citation_numbers=numbers)
+    evidence = [{**item, "citation_number": numbers[item["id"]]} if item["id"] in numbers else item
+                for item in verified["evidence"]]
+    return {**verified, "content": content, "evidence": evidence}
 
 
 def _outstanding_gaps(state):
