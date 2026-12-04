@@ -1,0 +1,454 @@
+.figure {
+  --surface: #1a1c29;
+  --plot: #141722;
+  --ink: #f4f0fc;
+  --soft: #b8b9d1;
+  --line: #45465c;
+  --grid: #303347;
+  --accent: #c1b9ff;
+  --tone-0: #bdb0ff;
+  --tone-1: #79d9d0;
+  --tone-2: #f3c78e;
+  --tone-3: #f2a6bc;
+  --tone-4: #a6c7ff;
+  --tone-5: #c4de9b;
+  container: visualizer / inline-size;
+  margin: 1.6rem 0 2rem;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow: clip;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink);
+  color-scheme: dark;
+  font-size: .9rem;
+  line-height: 1.55;
+}
+
+.figure[data-theme="cosmos"] {
+  --surface: #151928;
+  --plot: #0c1020;
+  --line: #3c4663;
+  --grid: #2b3753;
+  --soft: #b5c0da;
+  --accent: #bcd5ff;
+  --tone-0: #f7bb76;
+  --tone-1: #8ad9e7;
+  --tone-2: #caacfb;
+  --tone-3: #eba599;
+  --tone-4: #92bdf9;
+  --tone-5: #b1dfb0;
+}
+
+.figure[data-theme="field"] {
+  --surface: #172621;
+  --plot: #111e1a;
+  --line: #39564b;
+  --grid: #294438;
+  --soft: #b6cdc0;
+  --accent: #a5e2c4;
+  --tone-0: #a5e2c4;
+  --tone-1: #e2cc86;
+  --tone-2: #8bc7de;
+  --tone-3: #eea394;
+  --tone-4: #b7d285;
+  --tone-5: #c7b1ea;
+}
+
+.figure[data-theme="ink"] {
+  --surface: #24222b;
+  --plot: #1a1922;
+  --line: #4e4a59;
+  --grid: #383541;
+  --soft: #c2bccd;
+  --accent: #e9e1f2;
+  --tone-0: #d4cdda;
+  --tone-1: #b4c3d6;
+  --tone-2: #e2c7ac;
+  --tone-3: #cab6c4;
+  --tone-4: #aebfc0;
+  --tone-5: #dedab9;
+}
+
+.tone0 { --mark: var(--tone-0); }
+.tone1 { --mark: var(--tone-1); }
+.tone2 { --mark: var(--tone-2); }
+.tone3 { --mark: var(--tone-3); }
+.tone4 { --mark: var(--tone-4); }
+.tone5 { --mark: var(--tone-5); }
+
+.figure :is(.tone0, .tone1, .tone2, .tone3, .tone4, .tone5) {
+  color: var(--mark);
+}
+
+.header {
+  display: grid;
+  gap: .36rem;
+  padding: 1.05rem 1.2rem 1rem;
+}
+
+.figure .title {
+  margin: 0;
+  padding: 0;
+  color: var(--ink);
+  font-size: clamp(1rem, .88rem + 1cqi, 1.35rem);
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.figure :is(.summary, .note) {
+  margin: 0;
+  color: var(--soft);
+}
+
+.canvas {
+  position: relative;
+  min-inline-size: 0;
+  margin-inline: clamp(.55rem, 2cqi, 1rem);
+  overflow: auto;
+  border: 1px solid var(--grid);
+  border-radius: 9px;
+  background: radial-gradient(ellipse at 50% 44%, var(--surface), transparent 72%), var(--plot);
+  color: var(--accent);
+}
+
+.figure[data-kind="orbit"] .canvas {
+  background:
+    radial-gradient(circle at 11% 24%, #d6e4ff8f 0 .6px, transparent 1.25px),
+    radial-gradient(circle at 26% 76%, #b6bbd981 0 .65px, transparent 1.5px),
+    radial-gradient(circle at 41% 12%, #f1e7ff83 0 .55px, transparent 1.25px),
+    radial-gradient(circle at 66% 82%, #dbe6ff9e 0 .55px, transparent 1.25px),
+    radial-gradient(circle at 81% 21%, #e4e8ffc4 0 .75px, transparent 1.6px),
+    radial-gradient(circle at 92% 63%, #bdc8e89e 0 .6px, transparent 1.3px),
+    radial-gradient(ellipse at 45% 49%, var(--surface), transparent 68%),
+    var(--plot);
+}
+
+.svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  font: 500 13px "Segoe UI", "Microsoft YaHei", sans-serif;
+  color: var(--accent);
+}
+
+.svg :where(circle, rect, ellipse) {
+  fill: currentColor;
+}
+
+.svg :where(line, path) {
+  fill: none;
+  stroke: currentColor;
+}
+
+.svg :where(marker path) {
+  fill: currentColor;
+  stroke: none;
+}
+
+.svg :where(text) {
+  fill: var(--soft);
+}
+
+.svg .edgeHit {
+  stroke: transparent;
+  stroke-width: 20;
+  pointer-events: stroke;
+}
+
+.item {
+  cursor: pointer;
+  outline-offset: 3px;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.item:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.item .nodeLabel,
+.edgeLabel {
+  fill: var(--ink);
+  paint-order: stroke fill;
+  stroke: var(--plot);
+  stroke-linejoin: round;
+  stroke-width: 3px;
+  pointer-events: none;
+}
+
+.item .nodeLabel {
+  font-weight: 600;
+}
+
+.axis,
+.grid,
+.orbitRing {
+  color: var(--grid);
+  vector-effect: non-scaling-stroke;
+}
+
+.svg text.axis,
+.svg text.grid,
+.svg text.orbitRing,
+.edgeLabel {
+  color: var(--soft);
+  fill: var(--soft);
+}
+
+.edge {
+  color: var(--soft);
+  vector-effect: non-scaling-stroke;
+}
+
+.item:is(:hover, :focus-visible, .active) .edge,
+.edge:is(.active, .related),
+.related .edge {
+  color: var(--accent);
+  stroke-width: 2.5;
+}
+
+.item:is(.active, :focus-visible) .nodeLabel,
+.related .nodeLabel,
+.active .edgeLabel {
+  fill: var(--accent);
+}
+
+.orbitRing {
+  fill: none;
+  stroke: color-mix(in srgb, var(--soft) 35%, var(--plot));
+}
+
+.orbitCenter {
+  color: #ffd89c;
+  stroke: #ffebcb;
+  stroke-width: 1.7;
+  filter: drop-shadow(0 0 10px #ffb7688c);
+}
+
+.planet {
+  stroke: color-mix(in srgb, var(--mark, var(--accent)), white 42%);
+  stroke-width: 1;
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 160ms ease, filter 160ms ease;
+}
+
+.planetRing {
+  fill: none;
+  stroke: color-mix(in srgb, var(--mark, var(--accent)), white 35%);
+  opacity: .75;
+}
+
+.planetHighlight {
+  fill: #fff;
+  pointer-events: none;
+  opacity: .52;
+}
+
+.item:is(:hover, :focus-visible, .active) .planet {
+  stroke: var(--ink);
+  stroke-width: 2;
+  transform: scale(1.13);
+  filter: drop-shadow(0 0 7px var(--mark, var(--accent)));
+}
+
+.note {
+  padding: .6rem 1.2rem 0;
+  font-size: .78rem;
+}
+
+.detail {
+  display: grid;
+  align-content: start;
+  gap: .22rem;
+  min-inline-size: 0;
+  min-block-size: 5rem;
+  margin: .8rem 1rem 0;
+  padding: .7rem .8rem .72rem 1rem;
+  border: 1px solid var(--grid);
+  border-inline-start: 2px solid var(--accent);
+  border-radius: 7px;
+  background: var(--plot);
+}
+
+.detailTitle {
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.figure .detail p {
+  margin: 0;
+  color: var(--soft);
+  overflow-wrap: anywhere;
+}
+
+.list,
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem;
+  margin: 0;
+  padding: .85rem 1rem 1rem;
+  list-style: none;
+}
+
+.listItem {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  margin: 0;
+}
+
+.figure :is(.listButton, .close, .expand) {
+  min-block-size: 2rem;
+  min-inline-size: 2rem;
+  max-inline-size: 100%;
+  padding: .28rem .66rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--plot);
+  color: var(--ink);
+  font: inherit;
+  font-size: .82rem;
+  line-height: 1.35;
+  cursor: pointer;
+}
+
+.figure :is(.listButton, .close, .expand):hover {
+  border-color: var(--accent);
+}
+
+.figure :is(.listButton, .close, .expand):focus-visible,
+.figure .tableWrap:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.figure .listButton[aria-pressed="true"],
+.figure .listButton.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 15%, var(--plot));
+  box-shadow: inset 0 -2px var(--accent);
+}
+
+.figure .close {
+  justify-self: end;
+}
+
+.legend {
+  color: var(--soft);
+  font-size: .8rem;
+}
+
+.legend > * {
+  display: inline-flex;
+  gap: .35rem;
+  align-items: center;
+}
+
+.tableWrap {
+  display: block;
+  margin: .65rem 1rem 1rem;
+  overflow: auto;
+  max-block-size: min(19rem, 55dvh);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--plot);
+}
+
+.figure .table {
+  display: table;
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  color: var(--ink);
+  font-size: .81rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.figure .table caption {
+  padding: .52rem .7rem;
+  color: var(--soft);
+  text-align: start;
+}
+
+.figure .table :is(th, td) {
+  padding: .42rem .65rem;
+  border: 0;
+  border-block-end: 1px solid var(--grid);
+  text-align: start;
+}
+
+.figure .table thead th {
+  position: sticky;
+  z-index: 1;
+  inset-block-start: 0;
+  background: var(--surface);
+}
+
+.tree {
+  display: grid;
+  gap: .35rem;
+  margin: 0;
+  padding: .75rem 1rem;
+  list-style: none;
+}
+
+.tree ul {
+  margin-inline-start: .52rem;
+  padding: .32rem 0 .15rem min(2.7cqi, 1.1rem);
+  border-inline-start: 1px solid var(--line);
+  list-style: none;
+}
+
+.treeRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .35rem;
+}
+
+.figure .expand {
+  border-color: var(--grid);
+  color: var(--accent);
+}
+
+@container visualizer (width < 29rem) {
+  .header { padding: .8rem .85rem; }
+  .detail { margin-inline: .6rem; }
+  .list, .legend { padding-inline: .65rem; }
+  .note { padding-inline: .85rem; }
+  .tableWrap { margin-inline: .6rem; }
+}
+
+@media (pointer: coarse) {
+  .figure :is(.listButton, .close, .expand) {
+    min-block-size: 2.75rem;
+    min-inline-size: 2.75rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .planet {
+    transition: none;
+  }
+
+  .item:is(:hover, :focus-visible, .active) .planet {
+    transform: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .figure {
+    --accent: Highlight;
+    --soft: CanvasText;
+    --ink: CanvasText;
+    --line: CanvasText;
+    --grid: GrayText;
+  }
+
+  .figure .listButton[aria-pressed="true"] {
+    border: 2px solid Highlight;
+  }
+}

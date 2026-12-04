@@ -12,6 +12,7 @@ export const nodeLabels: Record<string, string> = {
   researcher: "搜索与证据整理",
   analyst: "证据分析",
   reporter: "报告整理",
+  visualizer: "生成图解",
 };
 
 export const toolLabels: Record<string, string> = {

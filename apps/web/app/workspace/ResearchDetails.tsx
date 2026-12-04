@@ -108,7 +108,7 @@ function DetailPayload({ runId, entry }: { runId: number; entry: DetailEntry }) 
   return data ? <DetailContent entry={entry} data={data} /> : <p className={styles.detailNote} role="status">正在读取{directionLabels[entry.direction]}…</p>;
 }
 
-function CallDetails({ runId, call }: { runId: number; call: Call }) {
+function CallDetails({ runId, call, hideReporterOutput }: { runId: number; call: Call; hideReporterOutput: boolean }) {
   const [expanded, setExpanded] = useState(false);
   const first = call.entries[0];
   const label = first.kind === "node" ? "节点执行"
@@ -126,12 +126,14 @@ function CallDetails({ runId, call }: { runId: number; call: Call }) {
       </span>
     </summary>
     {expanded && <div className={styles.detailPayloads}>
-      {call.entries.map(entry => <DetailPayload key={entry.id} runId={runId} entry={entry} />)}
+      {call.entries.map(entry => hideReporterOutput && entry.node === "reporter" && entry.direction === "output"
+        ? <p key={entry.id} className={styles.detailNote}>图解生成后显示报告输出。</p>
+        : <DetailPayload key={entry.id} runId={runId} entry={entry} />)}
     </div>}
   </details>;
 }
 
-function NodeDetails({ node, runId, index, active }: { node: NodeExecution; runId: number; index: number; active: boolean }) {
+function NodeDetails({ node, runId, index, active, hideReporterOutput }: { node: NodeExecution; runId: number; index: number; active: boolean; hideReporterOutput: boolean }) {
   const [expanded, setExpanded] = useState(index === 0);
   const calls = [...node.calls.values()];
   const execution = calls.find(call => call.entries[0].kind === "node");
@@ -144,12 +146,12 @@ function NodeDetails({ node, runId, index, active }: { node: NodeExecution; runI
       <span className={failed ? styles.detailFailed : styles.detailNote}>{failed ? "中断" : finished ? "已完成" : active ? "进行中" : "未完成"}</span>
     </summary>
     {expanded && <div className={styles.detailCalls}>
-      {calls.map(call => <CallDetails key={call.key} runId={runId} call={call} />)}
+      {calls.map(call => <CallDetails key={call.key} runId={runId} call={call} hideReporterOutput={hideReporterOutput} />)}
     </div>}
   </details>;
 }
 
-export default function ResearchDetails({ runId, enabled, active }: { runId: number; enabled: boolean; active: boolean }) {
+export default function ResearchDetails({ runId, enabled, active, hideReporterOutput }: { runId: number; enabled: boolean; active: boolean; hideReporterOutput: boolean }) {
   const [entries, setEntries] = useState<DetailEntry[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
@@ -188,6 +190,6 @@ export default function ResearchDetails({ runId, enabled, active }: { runId: num
     {!nodes.length && !error && <p className={styles.emptyState} role="status">
       {!loaded ? "正在读取研究细节…" : active ? "节点开始执行后，细节会显示在这里。" : "这次任务没有已保存的研究细节。"}
     </p>}
-    {nodes.map((node, index) => <NodeDetails key={node.key} node={node} index={index} runId={runId} active={active} />)}
+    {nodes.map((node, index) => <NodeDetails key={node.key} node={node} index={index} runId={runId} active={active} hideReporterOutput={hideReporterOutput} />)}
   </div>;
 }

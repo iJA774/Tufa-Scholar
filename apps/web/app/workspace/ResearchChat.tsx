@@ -53,6 +53,7 @@ const stageText: Record<string, string> = {
   researcher: "搜索与整理证据",
   analyst: "分析研究证据",
   reporter: "整理最终报告",
+  visualizer: "正在生成图解",
 };
 
 function modeText(mode?: ResearchMode) {
@@ -198,7 +199,7 @@ function ModePicker({ mode, disabled, onModeChange }: { mode: ResearchMode; disa
   </div>;
 }
 
-const deepResearchNodes = new Set(["background_investigator", "planner", "supervisor", "researcher", "analyst", "reporter"]);
+const deepResearchNodes = new Set(["background_investigator", "planner", "supervisor", "researcher", "analyst", "reporter", "visualizer"]);
 
 function isDeepResearchRun(run?: Run, events: RunEvent[] = []) {
   if (!run) return false;
@@ -725,6 +726,7 @@ export default function ResearchChat({
         {loadingConversation && <p className={styles.loadingMessages}>正在读取研究记录…</p>}
         {messages.map(message => {
           const messageRun = message.run_id ? runs.find(item => item.id === message.run_id) || historyRuns[message.run_id] : undefined;
+          const awaitingVisuals = message.role === "assistant" && !!message.metadata?.report_id && !!activeRun && message.run_id === run?.id && (run.stage === "visualizer" || liveEvents.some(event => event.kind === "node.started" && event.data.node === "visualizer"));
           const referenceIds = message.metadata?.report_id ? reportEvidenceIds(message.content) : new Set<string>();
           const titleOnlyReferences = message.metadata?.report_id ? hasTitleOnlyReferences(message.content) : false;
           return <article className={`${styles.message} ${message.role === "user" ? styles.messageUser : styles.messageAssistant}`} key={message.id}>
@@ -733,7 +735,7 @@ export default function ResearchChat({
               <div className={styles.messageLabel}>{message.role === "user" ? "你" : `TUFA · ${modeText(messageRun?.research_mode)}`}</div>
               {message.role === "assistant" && message.run_id && <ResearchActivity items={messageRun?.subtasks} />}
               <div className={`${styles.messageContent} ${message.metadata?.report_id ? styles.messageMarkdown : ""}`}>
-                {message.role === "assistant" && message.metadata?.report_id ? <ReportReader key={message.id} title={conversationTitle || undefined} evidence={message.metadata.evidence}
+                {awaitingVisuals ? "正在生成图解" : message.role === "assistant" && message.metadata?.report_id ? <ReportReader key={message.id} reportId={message.metadata.report_id} sourceContent={message.content} title={conversationTitle || undefined} evidence={message.metadata.evidence}
                   content={displayReport(message.content, message.run_id === noticeRun?.id && !!fallbackEvent)}/> : message.content}
               </div>
               {message.role === "user" && message.run_id && <div className={styles.questionActions}>
@@ -748,7 +750,7 @@ export default function ResearchChat({
                   {busy === `regenerate:${message.run_id}` ? "正在提交…" : "重新回答"}
                 </button>
               </div>}
-              {message.metadata?.evidence?.map((citation, index) => {
+              {!awaitingVisuals && message.metadata?.evidence?.map((citation, index) => {
                 if (titleOnlyReferences || (citation.id && referenceIds.has(citation.id))) return null;
                 const href = citation.version_id ? `/api/paper-versions/${citation.version_id}/file${citation.page ? `#page=${citation.page}` : ""}` : safeSourceUrl(citation.original_url);
                 return <div className={styles.citation} key={`${citation.id || index}-${index}`}>
@@ -756,7 +758,7 @@ export default function ResearchChat({
                   {citation.id && ` [${citation.id}]`}{citation.page && ` · 第 ${citation.page} 页`}{citation.source_level && ["abstract", "web_snippet", "web_content"].includes(citation.source_level) && ` · ${webSourceLabel(citation.source_level)}`}{citation.source_level === "local_markdown" && ` · 本地 Markdown，字符 ${citation.char_start}–${citation.char_end}`}{citation.provider && ` · ${citation.provider}`}{citation.retrieved_at && ` · 检索于 ${new Date(citation.retrieved_at).toLocaleString("zh-CN")}`}
                 </div>;
               })}
-              {message.metadata?.report_id && <div className={styles.reportLinks}>
+              {!awaitingVisuals && message.metadata?.report_id && <div className={styles.reportLinks}>
                 <a href={`/api/reports/${message.metadata.report_id}/markdown`}>下载研究报告</a>
                 <a href={`/api/reports/${message.metadata.report_id}/evidence.csv`}>下载证据表</a>
               </div>}

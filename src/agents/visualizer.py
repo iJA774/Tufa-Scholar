@@ -1,0 +1,325 @@
+from __future__ import annotations
+import datetime
+import logging
+import math
+import re
+from typing import Any
+from pydantic import BaseModel, ConfigDict
+from src.integrations.model import structured
+MAX_FIGURES = 8
+MAX_ITEMS = 60
+MAX_EDGES = 120
+MAX_INPUT = 24000
+
+class Output(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    version: int
+    figures: list[Any]
+
+def headings(markdown):
+    result, fence, references = ([], None, False)
+    for n, line in enumerate(markdown.splitlines(), 1):
+        marker = re.match('^ {0,3}(`{3,}|~{3,})', line)
+        if marker:
+            token = marker.group(1)
+            if fence is None:
+                fence = token
+            elif token[0] == fence[0] and len(token) >= len(fence):
+                fence = None
+            continue
+        if fence:
+            continue
+        match = re.match('^ {0,3}#{1,6}\\s+(.+?)\\s*#*\\s*$', line)
+        if match:
+            title = match.group(1).strip()
+            if re.match('^(参考文献|参考资料|引用文献|references|bibliography)\\s*$', title, re.I):
+                references = True
+            if not references:
+                result.append({'line': n, 'title': title[:160]})
+    return result[:100]
+
+def _check(value, required, optional=()):
+    if not isinstance(value, dict) or not set(required) <= value.keys() or value.keys() - set(required) - set(optional):
+        raise ValueError('fields')
+
+def _text(s, limit=200):
+    unsafe = r'<[^>]*>|(?:https?://|www\.|file:|javascript:|data:|[a-z]:[\\/]|\\\\|(?:^|\s)(?:\.{1,2}[\\/]|~/|/[^\s]+))'
+    if (
+        not isinstance(s, str)
+        or not s.strip()
+        or len(s) > limit
+        or re.search(unsafe, s, re.I)
+        or any(ord(c) < 32 and c not in '\n\t' for c in s)
+    ):
+        raise ValueError('text')
+
+def _id(s):
+    if not isinstance(s, str) or not re.fullmatch('[A-Za-z0-9_-]{1,64}', s):
+        raise ValueError('id')
+
+def _item(item, extra=()):
+    _check(item, ('id', 'label'), ('detail', 'tone', *extra))
+    _id(item['id'])
+    _text(item['label'], 100)
+    if 'detail' in item:
+        _text(item['detail'], 500)
+    if 'tone' in item and (type(item['tone']) is not int or not 0 <= item['tone'] <= 5):
+        raise ValueError('tone')
+
+def _array(value, maximum=MAX_ITEMS, minimum=1):
+    if not isinstance(value, list) or not minimum <= len(value) <= maximum:
+        raise ValueError('array')
+
+def _number(value):
+    if type(value) not in (int, float) or not math.isfinite(value) or abs(value) > 1000000000000000.0:
+        raise ValueError('number')
+
+def _unique(items):
+    ids = [x['id'] for x in items]
+    if len(ids) != len(set(ids)):
+        raise ValueError('duplicate')
+    return set(ids)
+
+def _date(value):
+    if not isinstance(value, str) or not re.fullmatch('\\d{4}(?:-\\d{2}(?:-\\d{2})?)?', value):
+        raise ValueError('date')
+    parts = list(map(int, value.split('-')))
+    datetime.date(parts[0], parts[1] if len(parts) > 1 else 1, parts[2] if len(parts) > 2 else 1)
+
+def _acyclic(nodes, edges):
+    incoming = {n: 0 for n in nodes}
+    outgoing = {n: [] for n in nodes}
+    for a, b in edges:
+        incoming[b] += 1
+        outgoing[a].append(b)
+    queue = [n for n in nodes if incoming[n] == 0]
+    seen = 0
+    while queue:
+        node = queue.pop()
+        seen += 1
+        for child in outgoing[node]:
+            incoming[child] -= 1
+            if incoming[child] == 0:
+                queue.append(child)
+    if seen != len(nodes):
+        raise ValueError('cycle')
+
+def validate_figure(f, anchors):
+    _check(f, ('id', 'kind', 'title', 'summary', 'data'), ('section_line', 'theme', 'note'))
+    _id(f['id'])
+    _text(f['title'], 100)
+    _text(f['summary'], 500)
+    if 'note' in f:
+        _text(f['note'], 300)
+    if f.get('theme', 'atlas') not in ('atlas', 'cosmos', 'field', 'ink'):
+        raise ValueError('theme')
+    if 'section_line' in f and (type(f['section_line']) is not int or f['section_line'] not in anchors):
+        raise ValueError('anchor')
+    d = f['data']
+    k = f['kind']
+    validators = {
+        'orbit': _validate_orbit,
+        'timeline': _validate_timeline,
+        'hierarchy': _validate_hierarchy,
+        'chart': _validate_chart,
+        'hotspots': _validate_hotspots,
+    }
+    if k in ('network', 'flow'):
+        _validate_graph(d, k)
+    elif k in validators:
+        validators[k](d)
+    else:
+        raise ValueError('kind')
+    return f
+
+def _validate_orbit(d):
+    _check(d, ('center', 'rings', 'objects'))
+    _item(d['center'])
+    _array(d['rings'], 12)
+    _array(d['objects'])
+    for ring in d['rings']:
+        _check(ring, ('id',), ('label',))
+        _id(ring['id'])
+        if 'label' in ring:
+            _text(ring['label'], 100)
+    rings = _unique(d['rings'])
+    for item in d['objects']:
+        _item(item, ('ring', 'angle', 'appearance'))
+        if item.get('ring') not in rings:
+            raise ValueError('ring')
+        if 'angle' in item:
+            _number(item['angle'])
+            if not 0 <= item['angle'] < 360:
+                raise ValueError('angle')
+        if 'appearance' in item and item['appearance'] not in ('rocky', 'gas', 'ice', 'ringed'):
+            raise ValueError('appearance')
+    _unique([d['center'], *d['objects']])
+
+def _validate_timeline(d):
+    _check(d, ('scale', 'events'))
+    if d['scale'] not in ('sequence', 'calendar'):
+        raise ValueError('scale')
+    _array(d['events'])
+    for item in d['events']:
+        _item(item, ('start', 'end', 'group'))
+        for field in ('start', 'end'):
+            if field in item:
+                _date(item[field])
+        if 'end' in item and ('start' not in item or item['end'].ljust(10, '0') < item['start'].ljust(10, '0')):
+            raise ValueError('range')
+        if 'group' in item:
+            _text(item['group'], 100)
+    _unique(d['events'])
+
+def _validate_graph(d, k):
+    _check(d, ('nodes', 'edges'))
+    _array(d['nodes'])
+    _array(d['edges'], MAX_EDGES, 0)
+    for item in d['nodes']:
+        _item(item)
+    ids = _unique(d['nodes'])
+    forward = []
+    for edge in d['edges']:
+        _check(edge, ('id', 'source', 'target', 'label'), ('detail', 'directed' if k == 'network' else 'back'))
+        _id(edge['id'])
+        _text(edge['label'], 100)
+        if 'detail' in edge:
+            _text(edge['detail'], 500)
+        if edge['source'] not in ids or edge['target'] not in ids:
+            raise ValueError('edge')
+        flag = 'directed' if k == 'network' else 'back'
+        if flag in edge and type(edge[flag]) is not bool:
+            raise ValueError('flag')
+        if not edge.get('back', False):
+            forward.append((edge['source'], edge['target']))
+    if ids & _unique(d['edges']):
+        raise ValueError('duplicate')
+    if k == 'flow':
+        _acyclic(ids, forward)
+
+def _validate_hierarchy(d):
+    _check(d, ('nodes',))
+    _array(d['nodes'])
+    for item in d['nodes']:
+        _item(item, ('parent',))
+    ids = _unique(d['nodes'])
+    roots = [x for x in d['nodes'] if 'parent' not in x]
+    if len(roots) != 1:
+        raise ValueError('root')
+    parents = {x['id']: x['parent'] for x in d['nodes'] if 'parent' in x}
+    if any((v not in ids for v in parents.values())):
+        raise ValueError('parent')
+    _acyclic(ids, [(v, k) for k, v in parents.items()])
+    for node in ids:
+        depth = 0
+        while node in parents:
+            node = parents[node]
+            depth += 1
+            if depth > 12:
+                raise ValueError('depth')
+
+def _validate_chart(d):
+    _check(d, ('mode', 'x_label', 'y_label', 'series'), ('unit',))
+    if d['mode'] not in ('bar', 'line', 'scatter'):
+        raise ValueError('mode')
+    for field in ('x_label', 'y_label'):
+        _text(d[field], 100)
+    if 'unit' in d:
+        _text(d['unit'], 50)
+    _array(d['series'], 12)
+    targets = []
+    for s in d['series']:
+        _check(s, ('id', 'label', 'points'))
+        _id(s['id'])
+        _text(s['label'], 100)
+        _array(s['points'])
+        targets.append(s)
+        for p in s['points']:
+            _check(p, ('id', 'label', 'y'), ('x', 'low', 'high', 'detail'))
+            _id(p['id'])
+            _text(p['label'], 100)
+            targets.append(p)
+            if 'detail' in p:
+                _text(p['detail'], 500)
+            if 'x' in p:
+                _number(p['x'])
+            elif d['mode'] == 'scatter':
+                raise ValueError('x')
+            if p['y'] is not None:
+                _number(p['y'])
+            if ('low' in p) != ('high' in p):
+                raise ValueError('interval')
+            if 'low' in p:
+                _number(p['low'])
+                _number(p['high'])
+                if p['y'] is None or not p['low'] <= p['y'] <= p['high']:
+                    raise ValueError('interval')
+    if len(targets) > MAX_ITEMS:
+        raise ValueError('count')
+    _unique(targets)
+
+def _validate_hotspots(d):
+    _check(d, ('shapes', 'spots'))
+    _array(d['shapes'], MAX_ITEMS, 0)
+    _array(d['spots'])
+    for shape in d['shapes']:
+        _check(shape, ('kind', 'x', 'y', 'width', 'height'), ('tone',))
+        if shape['kind'] not in ('rect', 'ellipse', 'line'):
+            raise ValueError('shape')
+        if 'tone' in shape and (type(shape['tone']) is not int or not 0 <= shape['tone'] <= 5):
+            raise ValueError('tone')
+        _bounds(shape)
+    for spot in d['spots']:
+        _item(spot, ('x', 'y', 'width', 'height'))
+        _bounds(spot, center=True)
+    _unique(d['spots'])
+
+def _bounds(item, center=False):
+    for key in ('x', 'y', 'width', 'height'):
+        if key in item:
+            _number(item[key])
+            if not 0 <= item[key] <= 1:
+                raise ValueError('bounds')
+    if 'x' not in item or 'y' not in item:
+        raise ValueError('bounds')
+    for axis, dim in (('x', 'width'), ('y', 'height')):
+        size = item.get(dim, 0)
+        if center:
+            if item[axis] - size / 2 < 0 or item[axis] + size / 2 > 1:
+                raise ValueError('bounds')
+        elif item[axis] + size > 1:
+            raise ValueError('bounds')
+
+def generate(markdown, model_options=None):
+    if not markdown.strip():
+        return {'version': 1, 'status': 'empty', 'figures': []}
+    anchors = headings(markdown)
+    if len(markdown) > MAX_INPUT:
+        separator = '\n…\n'
+        chunk = (MAX_INPUT - 2 * len(separator)) // 3
+        middle = len(markdown) // 2 - chunk // 2
+        sample = separator.join((markdown[:chunk], markdown[middle:middle + chunk], markdown[-chunk:]))
+    else:
+        sample = markdown
+    try:
+        output = structured('literature/visualizer', {'report': sample, 'headings': anchors}, Output, model_options=model_options or {}, max_attempts=1)
+        if output.version != 1 or len(output.figures) > MAX_FIGURES:
+            raise ValueError('envelope')
+        valid = []
+        seen = set()
+        anchor_ids = {x['line'] for x in anchors}
+        for figure in output.figures:
+            try:
+                figure = validate_figure(figure, anchor_ids)
+                if figure['id'] in seen:
+                    raise ValueError('duplicate')
+                seen.add(figure['id'])
+                valid.append(figure)
+            except (ValueError, TypeError, KeyError, RecursionError):
+                continue
+        status = 'ready' if valid else 'empty' if not output.figures else 'failed'
+        logging.getLogger(__name__).info('visualizer status=%s figures=%d rejected=%d', status, len(valid), len(output.figures) - len(valid))
+        return {'version': 1, 'status': status, 'figures': valid}
+    except Exception as exc:
+        logging.getLogger(__name__).warning('visualizer failed type=%s', type(exc).__name__)
+        return {'version': 1, 'status': 'failed', 'figures': []}

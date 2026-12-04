@@ -29,6 +29,7 @@ PROMPT_IDS = frozenset({
     'literature/researcher',
     'literature/analyst',
     'literature/reporter',
+    'literature/visualizer',
 })
 PROMPT_ENV = Environment(
     loader=FileSystemLoader(str(PROMPT_DIR)),
@@ -890,10 +891,10 @@ def _disable_rejected_optional_parameter(response, request_body, config):
     return True
 
 
-def _post_structured(config, headers, request_body, *, on_stream, attempt, phase, secrets, native_tools=None):
+def _post_structured(config, headers, request_body, *, on_stream, attempt, phase, secrets, native_tools=None, single_request=False):
     """Send one completion, retrying only explicit pre-response option rejections."""
     url = base_url(config['base_url']) + '/chat/completions'
-    for _ in range(len(COMPATIBLE_OPTIONAL_PARAMS) + 1):
+    for _ in range(1 if single_request else len(COMPATIBLE_OPTIONAL_PARAMS) + 1):
         if request_body.get('stream') is True:
             with httpx.stream('POST', url, headers=headers, json=request_body, timeout=90) as response:
                 if _disable_rejected_optional_parameter(response, request_body, config):
@@ -906,8 +907,8 @@ def _post_structured(config, headers, request_body, *, on_stream, attempt, phase
                 )
             return response, content, usage, finish_reason, True, native_decision
 
-        response = httpx.post(url, headers=headers, json=request_body, timeout=90)
-        if _disable_rejected_optional_parameter(response, request_body, config):
+        response = httpx.post(url, headers=headers, json=request_body, timeout=45 if single_request else 90)
+        if not single_request and _disable_rejected_optional_parameter(response, request_body, config):
             continue
         response.raise_for_status()
         body = response.json()
@@ -928,7 +929,7 @@ def _post_structured(config, headers, request_body, *, on_stream, attempt, phase
     raise RuntimeError('模型服务无法处理请求参数')
 
 
-def structured(prompt_id, payload, schema, *, model_options=None, template_context=None, on_stream=None, native_tools=None, on_detail=None):
+def structured(prompt_id, payload, schema, *, model_options=None, template_context=None, on_stream=None, native_tools=None, on_detail=None, max_attempts=2):
     config = settings.model_config()
     if model_options and model_options.get('model_name'):
         config = dict(config, model=model_options['model_name'])
@@ -944,7 +945,11 @@ def structured(prompt_id, payload, schema, *, model_options=None, template_conte
         phase = 'na'
     payload_json = json.dumps(payload, ensure_ascii=False, separators=(',', ':'))
     options = _decision_request_options(prompt_id, payload, model_options or {})
+    if prompt_id == 'literature/visualizer':
+        options = {'max_completion_tokens': 8192}
     for parameter in tuple(options):
+        if prompt_id == 'literature/visualizer':
+            continue
         if parameter == 'reasoning_effort':
             effort_key = _reasoning_effort_compatibility_parameter(options[parameter])
             if _parameter_is_known_unsupported(config, 'reasoning_effort') or (
@@ -960,7 +965,7 @@ def structured(prompt_id, payload, schema, *, model_options=None, template_conte
         if _parameter_is_known_unsupported(config, parameter):
             options.pop(parameter, None)
     validation_feedback = None
-    for attempt in (1, 2):
+    for attempt in range(1, max_attempts + 1):
         attempt_started = time.monotonic()
         now = datetime.now(timezone(timedelta(hours=8))).isoformat(timespec='seconds')
         prompt = _render_prompt(prompt_id, template_context, json_schema, now, native_tools=native_tools)
@@ -1008,6 +1013,7 @@ def structured(prompt_id, payload, schema, *, model_options=None, template_conte
                 phase=phase,
                 secrets=secrets,
                 native_tools=native_tools,
+                **({'single_request': True} if prompt_id == 'literature/visualizer' else {}),
             )
             # _post_structured may have removed an unsupported option.
             # Keep that decision for this call's schema-correction attempt too.
@@ -1021,13 +1027,15 @@ def structured(prompt_id, payload, schema, *, model_options=None, template_conte
                 _emit_stream(on_stream, 'model.delta', {'attempt': attempt, 'phase': phase, 'text': display})
             repaired = None
             try:
+                if prompt_id == 'literature/visualizer' and (finish_reason in ('length', 'content_filter') or not isinstance(content, str) or len(content) > 131072):
+                    raise ValueError('visualizer output exceeds limit')
                 result = content if schema is None else (
                     schema.model_validate(native_decision, strict=True)
                     if native_tools is not None
                     else schema.model_validate_json(content, strict=True)
                 )
             except ValidationError as exc:
-                if native_tools is not None or finish_reason == 'length':
+                if native_tools is not None or finish_reason == 'length' or prompt_id == 'literature/visualizer':
                     raise
                 error_types = {error['type'] for error in exc.errors(include_input=False)}
                 if error_types == {'json_invalid'}:
@@ -1067,7 +1075,7 @@ def structured(prompt_id, payload, schema, *, model_options=None, template_conte
         except httpx.HTTPStatusError as exc:
             _emit_stream(on_stream, 'model.failed', {'attempt': attempt, 'phase': phase})
             detail('error', {'http_status': exc.response.status_code})
-            diagnostic_id = record_failure(kind='http_error', payload=payload, schema=json_schema, errors={'type': type(exc).__name__, 'status': exc.response.status_code}, context=context, secrets=secrets)
+            diagnostic_id = 'na' if prompt_id == 'literature/visualizer' else record_failure(kind='http_error', payload=payload, schema=json_schema, errors={'type': type(exc).__name__, 'status': exc.response.status_code}, context=context, secrets=secrets)
             logger.warning('model_call failed run_id=%s prompt_id=%s phase=%s attempt=%d elapsed_ms=%d status=%d error_type=%s diagnostic_id=%s',
                            run_id if run_id is not None else 'na', prompt_id, phase, attempt,
                            int((time.monotonic() - attempt_started) * 1000), exc.response.status_code,
@@ -1079,7 +1087,7 @@ def structured(prompt_id, payload, schema, *, model_options=None, template_conte
             # A partial stream may already have been billed; never retry it.
             _emit_stream(on_stream, 'model.failed', {'attempt': attempt, 'phase': phase})
             detail('error', {'message': '模型连接失败或超时'})
-            diagnostic_id = record_failure(kind='network_error', payload=payload, schema=json_schema, errors={'type': type(exc).__name__}, context=context, secrets=secrets)
+            diagnostic_id = 'na' if prompt_id == 'literature/visualizer' else record_failure(kind='network_error', payload=payload, schema=json_schema, errors={'type': type(exc).__name__}, context=context, secrets=secrets)
             logger.warning('model_call failed run_id=%s prompt_id=%s phase=%s attempt=%d elapsed_ms=%d error_type=%s diagnostic_id=%s',
                            run_id if run_id is not None else 'na', prompt_id, phase, attempt,
                            int((time.monotonic() - attempt_started) * 1000), type(exc).__name__, diagnostic_id)
@@ -1093,7 +1101,7 @@ def structured(prompt_id, payload, schema, *, model_options=None, template_conte
                 errors = [{'type': 'invalid_response', 'path': []}]
             _emit_stream(on_stream, 'model.failed', {'attempt': attempt, 'phase': phase})
             detail('error', {'content': content, 'tool_decision': native_decision, 'errors': errors})
-            diagnostic_id = record_failure(kind='model_validation', payload=payload, schema=json_schema, response=content, errors=errors, context=context, secrets=secrets)
+            diagnostic_id = 'na' if prompt_id == 'literature/visualizer' else record_failure(kind='model_validation', payload=payload, schema=json_schema, response=content, errors=errors, context=context, secrets=secrets)
             logger.warning('model_call invalid run_id=%s prompt_id=%s phase=%s attempt=%d errors=%s finish_reason=%s diagnostic_id=%s %s',
                            run_id if run_id is not None else 'na', prompt_id, phase, attempt,
                            json.dumps(errors, ensure_ascii=False),
@@ -1101,7 +1109,7 @@ def structured(prompt_id, payload, schema, *, model_options=None, template_conte
                            diagnostic_id,
                            _usage_log_fields(usage))
             output_cap_reached = finish_reason == 'length' and 'max_completion_tokens' in request_body
-            if attempt == 2 or native_tools is not None or output_cap_reached or schema is None:
+            if attempt == max_attempts or native_tools is not None or output_cap_reached or schema is None:
                 category = 'length' if finish_reason == 'length' else 'filtered' if finish_reason == 'content_filter' else 'empty' if isinstance(content, str) and not content.strip() else 'invalid'
                 raise StructuredOutputError('模型返回的文本无效' if schema is None else '模型返回的结构化结果无效', category=category) from None
             validation_feedback = errors

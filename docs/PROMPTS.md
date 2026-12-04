@@ -11,11 +11,12 @@
 | `literature/researcher` | `literature/researcher.md` | act 阶段通过原生 Function Calling 选择工具；draft 阶段根据已有证据写初稿。 |
 | `literature/analyst` | `literature/analyst.md` | 审查本轮初稿是否回应要求、引用是否有据，并输出覆盖、缺口和下一步。 |
 | `literature/reporter` | `literature/reporter.md` | 根据各轮材料和所选风格组织 Markdown 报告，按论文或网页主线解读证据。证据不足时具体说明影响。 |
+| `literature/visualizer` | `literature/visualizer.md` | 按待交付报告选择图形，输出版本化图块或空列表。精确数值和日期取自报告，类型、对象关系和章节定位由代码校验。 |
 | `literature/preprocesser` | `literature/preprocesser.md` | 从本地 Markdown 提取多个研究领域、标签和简短描述。 |
 
 ## 结构化数据
 
-提示词只允许从受信的 `PROMPT_IDS` 白名单加载，使用 Jinja2 `StrictUndefined` 渲染系统消息。每次请求都注入带时区的北京时间 `CURRENT_TIME`。分流、背景调查和文档分类使用由代码 schema 生成的 `OUTPUT_SCHEMA`。研究路由与 researcher act 使用原生 Function Calling，计划、初稿与终稿使用 Markdown 文本。Analyst 在 Markdown 末尾附上审查字段。问题、历史、检索材料和本地文档只作为 user JSON 数据发送。
+提示词只允许从受信的 `PROMPT_IDS` 白名单加载，使用 Jinja2 `StrictUndefined` 渲染系统消息。研究和分类节点注入带时区的北京时间 `CURRENT_TIME`，Visualizer 的日期来自报告。分流、背景调查、文档分类和图解使用由代码 schema 生成的 `OUTPUT_SCHEMA`。研究路由与 researcher act 使用原生 Function Calling，计划、初稿与终稿使用 Markdown 文本。Analyst 在 Markdown 末尾附上审查字段。问题、历史、检索材料、本地文档和待交付报告只作为 user JSON 数据发送。
 
 各节点只接收本阶段所需的数据。Planner 收到精简背景、带来源 ID 的背景要点和筛选候选预览，reporter 接收背景总结和候选 ID。researcher 的 act 阶段通过 `research_plan` 接收本轮 Markdown，并接收 `follow_up_steps`、候选、证据预览及近期工具反馈。计划输出被截断，或工具决策只能容纳计划前缀时，`research_plan_truncated` 为真。Jinja2 根据研究方向、本地来源开关和当前阶段选择指引。本地研究的领域名称通过 `local_domains` 传入，领域选择后通过工具反馈逐页披露文献元数据。达到上下文预算、工具预算或连续失败门槛后结束工具循环。draft 使用筛选后的证据片段和原引用 ID。reporter 汇总各轮草稿、审查和累计证据。超过[证据额度](ARCHITECTURE.md#工作流预算)时保留各轮补查材料并提供 `evidence_omitted_count`。
 
