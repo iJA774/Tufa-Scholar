@@ -1,7 +1,13 @@
 'use client';
-import { Component, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Component, useCallback, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { Edge, Figure, Item, Point } from './types';
 import styles from './Visualizer.module.css';
+import InfographicIllustration from './InfographicIllustration';
+import ChartIllustration from './ChartIllustration';
+import GraphIllustration from './GraphIllustration';
+import OrbitIllustration from './OrbitIllustration';
+import HotspotIllustration from './HotspotIllustration';
+import { getIllustrationVariables } from './illustrationStyle';
 type Selectable = Item & {
     description?: string;
 };
@@ -19,12 +25,14 @@ function FigureContent({ figure }: {
 }) {
     const [selected, setSelected] = useState<string | null>(null);
     const [preview, setPreview] = useState<string | null>(null);
+    const [engineFailed, setEngineFailed] = useState(false);
     const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
     const trigger = useRef<HTMLElement | SVGElement | null>(null);
     const marker = useId().replace(/:/g, '');
     const items: Selectable[] = figure.kind === 'orbit' ? [figure.data.center, ...figure.data.objects] : figure.kind === 'timeline' ? figure.data.events.map(event => ({ ...event, description: `${event.start ?? '日期未知'}${event.end ? ` – ${event.end}` : ''}${event.group ? ` · ${event.group}` : ''}` })) : figure.kind === 'network' || figure.kind === 'flow' ? [...figure.data.nodes, ...figure.data.edges.map(e => ({ ...e, description: `${nodesLabel(figure.data.nodes, e.source)} ${figure.kind === 'flow' || e.directed ? '→' : '—'} ${nodesLabel(figure.data.nodes, e.target)}${e.back ? '（返回）' : ''}` }))] : figure.kind === 'hierarchy' ? figure.data.nodes : figure.kind === 'chart' ? figure.data.series.flatMap(s => s.points.map(p => ({ ...p, description: `${s.label}：${p.y === null ? '缺失' : `${p.y}${figure.data.unit ? ` ${figure.data.unit}` : ''}`}${p.low != null && p.high != null ? `（${p.low}–${p.high}）` : ''}` }))) : figure.data.spots;
     const current = items.find(i => i.id === (preview ?? selected));
-    const activate = (id: string, target: HTMLElement | SVGElement) => { trigger.current = target; setSelected(s => s === id ? null : id); };
+    const activate = useCallback((id: string, target: HTMLElement | SVGElement) => { trigger.current = target; setSelected(s => s === id ? null : id); }, []);
+    const failEngine = useCallback(() => setEngineFailed(true), []);
     const key = (e: KeyboardEvent<SVGElement>, id: string) => {
         if (e.key === 'Enter') {
             e.preventDefault();
@@ -144,7 +152,7 @@ function FigureContent({ figure }: {
                             next.add(node.id);
                         return next;
                     })}>{open ? '−' : '+'}</button>}<button className={cx(styles.listButton, selected === node.id && styles.active)} aria-pressed={selected === node.id} onMouseEnter={() => setPreview(node.id)} onMouseLeave={() => setPreview(null)} onFocus={() => setPreview(node.id)} onBlur={() => setPreview(null)} onClick={e => activate(node.id, e.currentTarget)}>{node.label}</button>
-          <span>{[...path, node.label].join(' / ')}</span>
+        {path.length > 0 && <span>{path.join(' / ')}</span>}
         </div>{open && children.length > 0 && <ul>{children.map(c => branch(c, [...path, node.label]))}</ul>}</li>;
         };
         graphic = <ul className={styles.tree}>{branch(root, [])}</ul>;
@@ -192,7 +200,28 @@ function FigureContent({ figure }: {
               </g>}</g>;
                 })}</g>)}</>;
     }
-    return <figure className={styles.figure} data-theme={figure.theme || 'atlas'} data-kind={figure.kind} onKeyDown={e => {
+    const nativeGraphic = figure.kind === 'hierarchy' ? graphic : <svg className={styles.svg} viewBox={`0 0 800 ${height}`} aria-label={figure.title}>{graphic}</svg>;
+    const rendererProps = { figure, selected, preview, onPreview: setPreview, onActivate: activate, onFailure: failEngine };
+    const linearFlow = figure.kind === 'flow' && (() => {
+        const { nodes, edges } = figure.data;
+        if (nodes.length > 7 || edges.some(edge => edge.back) || edges.length !== nodes.length - 1) return false;
+        const starts = nodes.filter(node => !edges.some(edge => edge.target === node.id));
+        if (starts.length !== 1 || nodes.some(node => edges.filter(edge => edge.source === node.id).length > 1 || edges.filter(edge => edge.target === node.id).length > 1)) return false;
+        const seen = new Set<string>();
+        let id: string | undefined = starts[0].id;
+        while (id && !seen.has(id)) { seen.add(id); id = edges.find(edge => edge.source === id)?.target; }
+        return seen.size === nodes.length && !id;
+    })();
+    const shallowHierarchy = figure.kind === 'hierarchy' && figure.data.nodes.every(node => !node.parent || !figure.data.nodes.find(parent => parent.id === node.parent)?.parent);
+    let engine: ReactNode = null;
+    if (!engineFailed) {
+        if (figure.kind === 'orbit') engine = <OrbitIllustration {...rendererProps} figure={figure}/>;
+        else if (figure.kind === 'hotspots') engine = <HotspotIllustration {...rendererProps} figure={figure}/>;
+        else if (figure.kind === 'chart' || (figure.kind === 'timeline' && figure.data.scale === 'calendar' && figure.data.events.some(event => event.start))) engine = <ChartIllustration {...rendererProps} figure={figure}/>;
+        else if (figure.kind === 'network' || (figure.kind === 'flow' && !linearFlow)) engine = <GraphIllustration {...rendererProps} figure={figure}/>;
+        else if ((figure.kind === 'timeline' && figure.data.scale === 'sequence') || figure.kind === 'flow' || (figure.kind === 'hierarchy' && shallowHierarchy)) engine = <InfographicIllustration {...rendererProps} figure={figure}/>;
+    }
+    return <figure className={styles.figure} style={getIllustrationVariables(figure.theme)} data-theme={figure.theme || 'atlas'} data-kind={figure.kind} onKeyDown={e => {
             if (e.key === 'Escape' && selected) {
                 e.preventDefault();
                 e.stopPropagation();
@@ -203,10 +232,21 @@ function FigureContent({ figure }: {
       <h3 className={styles.title}>{figure.title}</h3>
       <p className={styles.summary}>{figure.summary}</p>
     </header>
-    <div className={styles.canvas}>{figure.kind === 'hierarchy' ? graphic : <svg className={styles.svg} viewBox={`0 0 800 ${height}`} aria-label={figure.title}>{graphic}</svg>}</div>{(figure.note || figure.kind === 'orbit' || figure.kind === 'timeline') && <p className={styles.note}>{figure.kind === 'orbit' && '示意，非按比例。'} {figure.kind === 'timeline' && (figure.data.scale === 'calendar' ? '按实际时间间隔排列。' : '按事件顺序排列，间隔不表示时间。')} {figure.note}</p>}{figure.kind === 'chart' && <ul className={styles.legend} aria-label="数据系列">{figure.data.series.map((series, index) => <li key={series.id} className={tone(index)}>{series.label}</li>)}</ul>}<div className={styles.detail} aria-live="polite">{current ? <>
-      <strong className={styles.detailTitle}>{current.label}</strong>{current.description && <p>{current.description}</p>}
-      {current.detail && <p>{current.detail}</p>}
-      {selected && <button className={styles.close} onClick={close}>关闭详情</button>}</> : <span>选择图中对象查看详情</span>}</div>{figure.kind === 'chart' ? <div className={styles.tableWrap}>
+    <div className={styles.canvas}>
+      <EngineBoundary key={figure.id} fallback={nativeGraphic} onFailure={failEngine}>{engine || nativeGraphic}</EngineBoundary>
+    </div>
+    {(figure.note || figure.kind === 'orbit' || figure.kind === 'timeline') && (
+      <p className={styles.note}>
+        {figure.kind === 'orbit' && '示意，非按比例。'}
+        {figure.kind === 'timeline' && (figure.data.scale === 'calendar' ? '按实际时间间隔排列。' : '按事件顺序排列，间隔不表示时间。')}
+        {figure.note && ` ${figure.note}`}
+      </p>
+    )}
+    {figure.kind === 'chart' && !engine && <ul className={styles.legend} aria-label="数据系列">
+        {figure.data.series.map((series, index) => <li key={series.id} className={tone(index)}>{series.label}</li>)}
+    </ul>}
+    {figure.kind === 'hierarchy' && engine && <details open={items.length <= 8 || undefined}><summary>查看层级结构</summary>{nativeGraphic}</details>}
+    {figure.kind === 'chart' ? <details><summary>查看数据表</summary><div className={styles.tableWrap}>
         <table className={styles.table}>
           <caption>数据表</caption>
           <thead>
@@ -228,9 +268,23 @@ function FigureContent({ figure }: {
             <td>{p.low != null && p.high != null ? `${p.low} – ${p.high}` : '—'}</td>
           </tr>))}</tbody>
         </table>
-      </div> : <ul className={styles.list} aria-label="图中对象">{items.map((it, i) => <li key={it.id} className={styles.listItem}>
+      </div></details> : figure.kind === 'hierarchy' ? null : <details open={items.length <= 8 || undefined}><summary>查看图中对象</summary><ul className={styles.list} aria-label="图中对象">{items.map((it, i) => <li key={it.id} className={styles.listItem}>
         <button className={cx(styles.listButton, tone(i, it.tone), selected === it.id && styles.active)} aria-pressed={selected === it.id} onMouseEnter={() => setPreview(it.id)} onMouseLeave={() => setPreview(null)} onFocus={() => setPreview(it.id)} onBlur={() => setPreview(null)} onClick={e => activate(it.id, e.currentTarget)}>{it.label}</button>
-      </li>)}</ul>}</figure>;
+      </li>)}</ul></details>}
+    {current && <div className={styles.detail} aria-live="polite">
+      <strong className={styles.detailTitle}>{current.label}</strong>
+      {current.description && <p>{current.description}</p>}
+      {current.detail && <p>{current.detail}</p>}
+      {selected && <button type="button" className={styles.close} onClick={close}>关闭详情</button>}
+    </div>}
+  </figure>;
+}
+
+class EngineBoundary extends Component<{ fallback: ReactNode; onFailure: () => void; children: ReactNode }, { failed: boolean }> {
+    state = { failed: false };
+    static getDerivedStateFromError() { return { failed: true }; }
+    componentDidCatch() { this.props.onFailure(); }
+    render() { return this.state.failed ? this.props.fallback : this.props.children; }
 }
 
 class FigureBoundary extends Component<{ figure: Figure; children: ReactNode }, { failed: boolean }> {
@@ -238,7 +292,7 @@ class FigureBoundary extends Component<{ figure: Figure; children: ReactNode }, 
     static getDerivedStateFromError() { return { failed: true }; }
     render() {
         if (this.state.failed) {
-            return <figure className={styles.figure}><header className={styles.header}><h3 className={styles.title}>{this.props.figure.title}</h3><p className={styles.summary}>{this.props.figure.summary}</p></header></figure>;
+            return <figure className={styles.figure} style={getIllustrationVariables(this.props.figure.theme)}><header className={styles.header}><h3 className={styles.title}>{this.props.figure.title}</h3><p className={styles.summary}>{this.props.figure.summary}</p></header></figure>;
         }
         return this.props.children;
     }
