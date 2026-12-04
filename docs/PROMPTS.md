@@ -11,7 +11,7 @@
 | `literature/researcher` | `literature/researcher.md` | act 阶段通过原生 Function Calling 选择工具；draft 阶段根据已有证据写初稿。 |
 | `literature/analyst` | `literature/analyst.md` | 审查本轮初稿是否回应要求、引用是否有据，并输出覆盖、缺口和下一步。 |
 | `literature/reporter` | `literature/reporter.md` | 根据各轮材料和所选风格组织 Markdown 报告，按论文或网页主线解读证据。证据不足时具体说明影响。 |
-| `literature/visualizer` | `literature/visualizer.md` | 按待交付报告选择图形，输出版本化图块或空列表。精确数值和日期取自报告，类型、对象关系和章节定位由代码校验。 |
+| `literature/visualizer` | `literature/visualizer.md` | 按读图任务和正文已有的数据或关系选型。每张图聚焦一个问题，使用短标签并定位到支持该图的章节。精确数值和日期取自报告，类型、对象关系和章节定位由代码校验。 |
 | `literature/preprocesser` | `literature/preprocesser.md` | 从本地 Markdown 提取多个研究领域、标签和简短描述。 |
 
 ## 结构化数据
