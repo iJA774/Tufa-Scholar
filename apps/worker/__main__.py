@@ -18,7 +18,18 @@ from src.integrations.model import ModelServiceError, StructuredOutputError, tra
 def run_once():
     task = repository.claim_task()
     if task is None:
-        return False
+        retry = repository.claim_visualization()
+        if retry is None:
+            return False
+        from src.agents.visualizer import generate
+        try:
+            with track_token_usage(lambda total: repository.add_visualization_tokens(retry['report_id'], total)):
+                result = generate(retry['content'], retry)
+        except Exception as exc:
+            logging.getLogger('tufa.worker').warning('visualizer_retry_failed type=%s', type(exc).__name__)
+            result = {'version': 1, 'status': 'failed', 'figures': []}
+        repository.finish_visualization(retry['report_id'], retry['attempt'], result)
+        return True
     log = logging.getLogger('tufa.worker')
     started = time.monotonic()
     log.info('task_start run_id=%s project_id=%s source=%s collection_id=%s', task['id'], task['project_id'], task['source'], task.get('collection_id'))
@@ -31,6 +42,13 @@ def run_once():
                 'report_format', 'research_depth', 'prefer_primary_evidence', 'relevance_filter', 'network_search', 'local_literature'
             )}
             history = [] if task['source'] == 'collection' else repository.task_history(task['id'])
+            reporter_completed = False
+
+            def save_event(kind, data):
+                nonlocal reporter_completed
+                repository.record_research_event(run_id, kind, data)
+                if kind == 'node.completed' and data.get('node') == 'reporter':
+                    reporter_completed = True
 
             def save_detail(metadata, value, *, secrets=()):
                 try:
@@ -49,10 +67,21 @@ def run_once():
                     research, history=history,
                     on_stage=lambda stage: repository.update_stage(task['id'], stage),
                     on_subtask=lambda note: repository.record_subtask(task['id'], note),
-                    on_event=lambda kind, data: repository.record_research_event(task['id'], kind, data),
+                    on_event=save_event,
                     on_detail=save_detail,
                 )
-            repository.finish_chat_task(task['id'], content, evidence)
+                visualization = None
+                if reporter_completed:
+                    repository.update_stage(run_id, 'visualizer')
+                    repository.record_research_event(run_id, 'node.started', {'node': 'visualizer'})
+                    try:
+                        from src.agents.visualizer import generate
+                        visualization = generate(content, research)
+                    except Exception as exc:
+                        log.warning('visualizer_failed run_id=%s type=%s', run_id, type(exc).__name__)
+                        visualization = {'version': 1, 'status': 'failed', 'figures': []}
+                    repository.record_research_event(run_id, 'node.completed', {'node': 'visualizer'})
+            repository.finish_chat_task(task['id'], content, evidence, visualization)
         else:
             result = ToolRegistry().invoke('search_papers', {'query': task['query']}, context=ToolContext(task['project_id'], task['source']))
             repository.finish_task(task["id"], result)

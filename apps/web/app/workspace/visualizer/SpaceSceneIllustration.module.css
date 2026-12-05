@@ -1,0 +1,146 @@
+.plate {
+    background: #13121c;
+    color: var(--ink);
+    isolation: isolate;
+}
+
+.chart {
+    display: block;
+    inline-size: 100%;
+    block-size: auto;
+    font: 500 17px "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+
+.layer,
+.callout {
+    cursor: pointer;
+}
+
+.layer,
+.anchor,
+.leader,
+.target {
+    transition: opacity .18s ease, fill .18s ease, stroke .18s ease;
+}
+
+.highlight {
+    stroke: var(--accent);
+    stroke-width: 2.1;
+    stroke-opacity: .92;
+}
+
+.leader {
+    stroke: #a8a2bd;
+    stroke-opacity: .52;
+    stroke-width: 1.25;
+}
+
+.anchor {
+    fill: #ddd3e8;
+    stroke: #181420;
+    stroke-width: 1.4;
+}
+
+.target {
+    fill: transparent;
+    stroke: transparent;
+}
+
+.label {
+    fill: #f2edf9;
+    pointer-events: none;
+}
+
+.guide[data-highlighted="true"] .leader,
+.guide[data-highlighted="true"] .anchor {
+    stroke: var(--accent);
+    stroke-opacity: 1;
+}
+
+.callout[data-highlighted="true"] .target {
+    fill: #2d283a;
+}
+
+.callout[aria-pressed="true"] .target {
+    stroke: var(--accent);
+}
+
+.callout:focus-visible .target {
+    stroke: #f4f0fc;
+    stroke-width: 2;
+}
+
+.switcher {
+    display: flex;
+    gap: .35rem;
+    padding: .65rem .75rem;
+    border-block-end: 1px solid #343041;
+}
+
+.switcher button {
+    padding: .3rem .68rem;
+    border: 1px solid transparent;
+    border-radius: .35rem;
+    color: #c9c1d7;
+    background: transparent;
+    cursor: pointer;
+    font: inherit;
+    font-size: .85rem;
+}
+
+.switcher button:hover,
+.switcher button[aria-pressed="true"] {
+    color: #f4f0fc;
+    background: #2d283a;
+    border-color: #716080;
+}
+
+.switcher button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.observation img {
+    display: block;
+    inline-size: 100%;
+    block-size: auto;
+    max-block-size: 30rem;
+    object-fit: contain;
+    background: #0e0d15;
+}
+
+.observation p,
+.credit {
+    padding: .62rem .8rem .75rem;
+    line-height: 1.5;
+}
+
+.credit {
+    display: grid;
+    gap: .15rem;
+    border-block-start: 1px solid #343041;
+    font-size: .78rem;
+    color: #c9c1d7;
+}
+
+.credit a {
+    color: inherit;
+    text-underline-offset: .16em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .layer,
+    .anchor,
+    .leader,
+    .target {
+        transition: none;
+    }
+}
+
+@media (forced-colors: active) {
+    .callout:is(:focus-visible, [aria-pressed="true"]) .target,
+    .switcher button[aria-pressed="true"] {
+        stroke: Highlight;
+        border-color: Highlight;
+    }
+}

@@ -283,6 +283,12 @@ def add_conversation_tokens(run_id, total):
         db.commit()
 
 
+def add_visualization_tokens(report_id, total):
+    with connect_database() as db:
+        db.execute('UPDATE conversations SET total_tokens=COALESCE(total_tokens, 0)+? WHERE id=(SELECT conversation_id FROM reports WHERE id=?)', (total, report_id))
+        db.commit()
+
+
 def record_research_event(run_id, kind, data):
     with connect_database() as db:
         db.execute('''INSERT INTO research_events(run_id, kind, data)
@@ -424,6 +430,7 @@ def fail_task(task_id, error, event=None):
 def interrupt_running_tasks():
     with connect_database() as db:
         db.execute("UPDATE tasks SET status='interrupted',stage='interrupted',error='Worker 重启，任务已中断' WHERE status='running'")
+        db.execute("UPDATE report_visualizations SET status='interrupted' WHERE status='running'")
         db.commit()
 
 
@@ -488,7 +495,7 @@ def task_history(task_id):
         return list(reversed(rows))
 
 
-def finish_chat_task(task_id, content, evidence):
+def finish_chat_task(task_id, content, evidence, visualization=None):
     with connect_database() as db:
         db.execute('BEGIN IMMEDIATE')
         task = _one(db, "SELECT * FROM tasks WHERE id=? AND kind='chat' AND status='running'", (task_id,))
@@ -500,6 +507,8 @@ def finish_chat_task(task_id, content, evidence):
                 raise ValueError('证据不属于所选收藏夹')
         encoded = json.dumps(evidence, ensure_ascii=False)
         report_id = db.execute('INSERT INTO reports(project_id,conversation_id,run_id,content,evidence) VALUES (?,?,?,?,?)', (task['project_id'],task['conversation_id'],task_id,content,encoded)).lastrowid
+        if visualization is not None:
+            db.execute('INSERT INTO report_visualizations(report_id,status,figures) VALUES (?,?,?)', (report_id, visualization['status'], json.dumps(visualization['figures'],ensure_ascii=False)))
         metadata = {'report_id':report_id,'evidence':evidence}
         db.execute("INSERT INTO messages(conversation_id,role,content,run_id,metadata) VALUES (?,'assistant',?,?,?)", (task['conversation_id'],content,task_id,json.dumps(metadata,ensure_ascii=False)))
         result = {'report_id':report_id,'content':content,'evidence':evidence}
@@ -513,6 +522,45 @@ def get_report(report_id):
         report = _one(db, 'SELECT * FROM reports WHERE id=?', (report_id,))
         if report: report['evidence'] = json.loads(report['evidence'])
         return report
+
+
+def get_visualization(report_id):
+    with connect_database() as db:
+        if not _one(db, 'SELECT id FROM reports WHERE id=?', (report_id,)):
+            return None
+        row = _one(db, 'SELECT status,figures FROM report_visualizations WHERE report_id=?', (report_id,))
+        return {'version': 1, 'status': row['status'] if row else 'unavailable', 'figures': json.loads(row['figures']) if row and row['status'] == 'ready' else []}
+
+
+def retry_visualization(report_id):
+    with connect_database() as db:
+        db.execute('BEGIN IMMEDIATE')
+        if not _one(db, 'SELECT id FROM reports WHERE id=?', (report_id,)):
+            return None
+        row = _one(db, 'SELECT status FROM report_visualizations WHERE report_id=?', (report_id,))
+        if not row or row['status'] in ('ready', 'empty'):
+            return False
+        if row['status'] in ('failed', 'interrupted'):
+            db.execute("UPDATE report_visualizations SET status='pending', figures='[]', attempt=attempt+1 WHERE report_id=?", (report_id,))
+            row['status'] = 'pending'
+        db.commit()
+        return {'version': 1, 'status': row['status'], 'figures': []}
+
+
+def claim_visualization():
+    with connect_database() as db:
+        db.execute('BEGIN IMMEDIATE')
+        row = _one(db, "SELECT v.report_id,v.attempt,r.content,r.run_id,t.model_name,t.reasoning_effort FROM report_visualizations v JOIN reports r ON r.id=v.report_id JOIN tasks t ON t.id=r.run_id WHERE v.status='pending' ORDER BY v.rowid LIMIT 1")
+        if row:
+            db.execute("UPDATE report_visualizations SET status='running' WHERE report_id=? AND attempt=?", (row['report_id'], row['attempt']))
+        db.commit()
+        return row
+
+
+def finish_visualization(report_id, attempt, result):
+    with connect_database() as db:
+        db.execute("UPDATE report_visualizations SET status=?,figures=? WHERE report_id=? AND attempt=? AND status='running'", (result['status'], json.dumps(result['figures'],ensure_ascii=False), report_id, attempt))
+        db.commit()
 
 
 def project_evidence(project_id, paper_ids=None):

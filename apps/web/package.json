@@ -9,6 +9,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@antv/g6": "5.1.1",
+    "@antv/infographic": "0.2.20",
+    "echarts": "6.1.0",
     "lottie-web": "^5.13.0",
     "next": "^16.4.5",
     "react": "^19.3.1",

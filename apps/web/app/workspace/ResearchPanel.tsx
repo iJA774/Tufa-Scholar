@@ -71,6 +71,7 @@ function actionName(action: string) {
 function eventHeading(event: RunEvent) {
   const node = textField(event.data, "node");
   const tool = textField(event.data, "tool");
+  if (event.kind === "node.started" && node === "visualizer") return "正在生成图解";
   if (event.kind === "node.started") return `${nodeLabels[node] || node || "研究节点"}开始`;
   if (event.kind === "node.completed") return `${nodeLabels[node] || node || "研究节点"}完成`;
   if (event.kind === "tool.started") return `正在${toolLabels[tool] || tool || "调用工具"}`;
@@ -241,9 +242,10 @@ function researchRoute(entries: ActivityEntry[]) {
 }
 
 export default function ResearchPanel({ run, report, events, open, status, stage, active, onClose, closeButtonRef }: Props) {
-  const hasReport = !!report?.metadata?.report_id;
+  const generatingVisuals = active && (run.stage === "visualizer" || events.some(event => event.kind === "node.started" && event.data.node === "visualizer"));
+  const hasReport = !!report?.metadata?.report_id && !generatingVisuals;
   const activityPreviews = buildModelPreviews(events, run.research_mode)
-    .filter(preview => !report?.metadata?.report_id || active)
+    .filter(preview => (!report?.metadata?.report_id || active) && !(generatingVisuals && preview.node === "reporter"))
     .reduce((latest, preview) => {
       const index = latest.findIndex(item => item.node === preview.node);
       if (index === -1) latest.push(preview);
@@ -276,8 +278,9 @@ export default function ResearchPanel({ run, report, events, open, status, stage
   }, [run.id]);
 
   useEffect(() => {
-    if (!tabWasChosen.current) setTab(reportTabAvailable ? "report" : "activities");
-  }, [run.id, report?.id, reportPreview?.key, hasReport, reportTabAvailable]);
+    if (!reportTabAvailable && tab === "report") setTab("activities");
+    else if (!tabWasChosen.current) setTab(reportTabAvailable ? "report" : "activities");
+  }, [run.id, report?.id, reportPreview?.key, hasReport, reportTabAvailable, tab]);
 
   useEffect(() => {
     if (!open || hasEntered) return;
@@ -333,7 +336,7 @@ export default function ResearchPanel({ run, report, events, open, status, stage
       <section id={reportPanelId} role="tabpanel" aria-labelledby={reportTabId} hidden={tab !== "report"} tabIndex={0} className={`${styles.tabPanel} ${styles.reportPanel}`}>
         {hasReport && report ? <>
           <article className={styles.reportContent}>
-            <ReportReader key={report.id} title={run.query} evidence={report.metadata?.evidence}
+            <ReportReader key={report.id} reportId={reportId} sourceContent={report.content} title={run.query} evidence={report.metadata?.evidence}
               content={displayReport(report.content, events.some(event => event.kind === "report.fallback"))}/>
           </article>
           {reportId && <div className={styles.reportDownloads}>
@@ -473,7 +476,7 @@ export default function ResearchPanel({ run, report, events, open, status, stage
       </section>
 
       <section id={detailsPanelId} role="tabpanel" aria-labelledby={detailsTabId} hidden={tab !== "details"} tabIndex={0} className={styles.tabPanel}>
-        <ResearchDetails runId={run.id} enabled={open && tab === "details"} active={active} />
+        <ResearchDetails runId={run.id} enabled={open && tab === "details"} active={active} hideReporterOutput={generatingVisuals} />
       </section>
     </div>
   </aside>;

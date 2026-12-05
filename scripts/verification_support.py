@@ -299,6 +299,9 @@ class FixtureHandler(BaseHTTPRequestHandler):
             }
             return '已审查当前证据。\n\n```tufa-control\n' + json.dumps(control, ensure_ascii=False) + '\n```'
 
+        if role == 'visualizer':
+            return {'version': 1, 'figures': []}
+
         if role == 'reporter':
             evidence = payload.get('evidence', [])
             if evidence:

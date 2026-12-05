@@ -400,6 +400,24 @@ def report_details(report_id: int):
     return report
 
 
+@app.get('/reports/{report_id}/visualization')
+def report_visualization(report_id: int):
+    result = repo.get_visualization(report_id)
+    if result is None:
+        raise HTTPException(404, '报告不存在')
+    return result
+
+
+@app.post('/reports/{report_id}/visualization/retry')
+def retry_report_visualization(report_id: int):
+    result = repo.retry_visualization(report_id)
+    if result is None:
+        raise HTTPException(404, '报告不存在')
+    if result is False:
+        raise HTTPException(409, '该报告不能重试图解')
+    return result
+
+
 @app.get('/reports/{report_id}/markdown')
 def report_markdown(report_id: int):
     report = report_details(report_id)

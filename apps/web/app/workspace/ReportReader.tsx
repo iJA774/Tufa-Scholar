@@ -1,13 +1,17 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { reportLink } from "./reportDisplay";
+import { figurePlugin } from "./figurePlacement";
 import type { Citation } from "./types";
 import styles from "./ReportReader.module.css";
+import { api } from "./api";
+import VisualizerFigure from "./visualizer/VisualizerFigure";
+import { parseVisualization, type Figure, type Visualization } from "./visualizer/types";
 
-type ReaderProps = { content: string; evidence?: Citation[]; title?: string };
+type ReaderProps = { content: string; sourceContent?: string; evidence?: Citation[]; title?: string; reportId?: number; figures?: Figure[] };
 type Reference = { label: string; url?: string; evidence: Citation[] };
-type Node = { type: string; value?: string; children?: Node[]; data?: object; position?: {start: {offset?: number}; end: {offset?: number}} };
+type Node = { type: string; value?: string; children?: Node[]; data?: object; position?: {start: {offset?: number; line?: number}; end: {offset?: number}} };
 const bibliography = /^## 参考文献[ \t]*\r?$/m;
 const unescapeLabel = (text: string) => text.replace(/\\([\\[\]()|])/g, "$1");
 
@@ -71,9 +75,9 @@ function citationPlugin(refs: Map<number, Reference>, markdown: string) {
   };
 }
 
-function MarkdownBody({ content, evidence }: ReaderProps) {
+function MarkdownBody({ content, sourceContent, evidence, figures = [] }: ReaderProps) {
   const refs = useMemo(() => references(content, evidence || []), [content, evidence]);
-  const plugins = useMemo(() => [remarkGfm, citationPlugin(refs, content)], [content, refs]);
+  const plugins = useMemo(() => [remarkGfm, citationPlugin(refs, content), figurePlugin(figures, content, sourceContent || content)], [content, sourceContent, refs, figures]);
   const [selection, select] = useState<{ number: number; anchor: HTMLButtonElement }>();
   const popover = useRef<HTMLDivElement>(null);
   const ref = selection && refs.get(selection.number);
@@ -110,11 +114,16 @@ function MarkdownBody({ content, evidence }: ReaderProps) {
   const components = useMemo<Components>(() => ({
 
       img: () => null,
+      div: ({node, children}) => {
+        const index = node?.properties?.dataFigureIndex;
+        const figure = typeof index === "string" ? figures[Number(index)] : undefined;
+        return figure ? <div data-visualization="true"><VisualizerFigure figure={figure}/></div> : <div>{children}</div>;
+      },
       h2: ({children}) => <h2 data-references={children === "参考文献" || undefined}>{children}</h2>,
       a: ({href, children}) => { const url = reportLink(href); return url ? <a href={url} target="_blank" rel="noopener noreferrer">{children}</a> : <span>{children}</span>; },
       button: ({value, children}) => <button type="button" className={styles.cite} aria-label={`核对引用 ${value}`}
         onClick={e => select({number:Number(value), anchor:e.currentTarget})}>{children}</button>,
-  }), []);
+  }), [figures]);
   return <div className={styles.body}>
     <ReactMarkdown remarkPlugins={plugins} skipHtml components={components}>{content}</ReactMarkdown>
     {selection && ref && <div ref={popover} popover="auto" className={styles.card} role="region" aria-label="引用证据">
@@ -141,7 +150,7 @@ function FocusReader({ title, ...props }: ReaderProps & {onExit: () => void}) {
   useLayoutEffect(() => {
     const modal = dialog.current!;
     modal.showModal();
-    const list = Array.from(viewport.current!.querySelectorAll<HTMLElement>("h1,h2,h3"));
+    const list = Array.from(viewport.current!.querySelectorAll<HTMLElement>("h1,h2,h3")).filter(heading => !heading.closest("[data-visualization]"));
     setHeadings(list);
     return () => modal.close();
   }, [props.content]);
@@ -158,10 +167,75 @@ function FocusReader({ title, ...props }: ReaderProps & {onExit: () => void}) {
   </dialog>;
 }
 
+function useVisualization(reportId?: number) {
+  const [record, setRecord] = useState<{ id: number; data: Visualization | null; error?: boolean }>();
+  const [retrying, setRetrying] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const current = useRef(0);
+  const controller = useRef<AbortController | null>(null);
+  useEffect(() => {
+    setRetrying(false);
+    if (!reportId) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const token = ++current.current;
+    const abort = new AbortController();
+    controller.current = abort;
+    async function poll() {
+      try {
+        const raw = await api<unknown>(`/reports/${reportId}/visualization`, {signal: abort.signal});
+        if (cancelled || token !== current.current) return;
+        const data = parseVisualization(raw);
+        setRecord({id: reportId!, data, error: !data});
+        if (data && (data.status === "pending" || data.status === "running")) timer = setTimeout(poll, 2000);
+      } catch {
+        if (!cancelled && token === current.current) setRecord({id: reportId!, data: null, error: true});
+      }
+    }
+    void poll();
+    return () => { cancelled = true; ++current.current; controller.current?.abort(); if (timer) clearTimeout(timer); };
+  }, [reportId, revision]);
+  useEffect(() => {
+    const changed = (event: Event) => {
+      if ((event as CustomEvent<number>).detail === reportId) setRevision(value => value + 1);
+    };
+    window.addEventListener("tufa-visualization-change", changed);
+    return () => window.removeEventListener("tufa-visualization-change", changed);
+  }, [reportId]);
+  async function retry() {
+    if (!reportId || retrying) return;
+    const token = ++current.current;
+    controller.current?.abort();
+    const abort = new AbortController();
+    controller.current = abort;
+    setRetrying(true);
+    try {
+      const raw = await api<unknown>(`/reports/${reportId}/visualization/retry`, {method: "POST", signal: abort.signal});
+      if (token !== current.current) return;
+      const data = parseVisualization(raw);
+      setRecord({id: reportId, data, error: !data});
+    } catch {
+      if (token === current.current) setRecord({id: reportId, data: null, error: true});
+    } finally {
+      if (token === current.current) { setRetrying(false); window.dispatchEvent(new CustomEvent("tufa-visualization-change", {detail: reportId})); }
+    }
+  }
+  const state = record?.id === reportId ? record : undefined;
+  return { state, retrying, retry, reload: () => setRevision(value => value + 1) };
+}
+
 export default function ReportReader(props: ReaderProps) {
   const [focus,setFocus] = useState(false);
+  const {state, retrying, retry, reload} = useVisualization(props.reportId);
+  const visualization = state?.data;
+  const figures = visualization?.status === "ready" ? visualization.figures : [];
+  const canRetry = visualization?.status === "failed" || visualization?.status === "interrupted";
   const opener = useRef<HTMLButtonElement>(null);
-  return <><button ref={opener} className={styles.open} type="button" onClick={() => setFocus(true)}>⛶　专注阅读</button>
+  return <>{(canRetry || retrying || visualization?.status === "pending" || visualization?.status === "running" || state?.error) && <p role="status">
+      {retrying || visualization?.status === "pending" || visualization?.status === "running" ? "正在生成图解" : state?.error ? "图解状态暂不可用。" : "图解未能生成。"}
+      {canRetry && <button type="button" disabled={retrying} onClick={() => { opener.current?.focus({preventScroll:true}); void retry(); }}>重试图解</button>}
+      {state?.error && <button type="button" onClick={reload}>重新读取</button>}
+    </p>}<button ref={opener} className={styles.open} type="button" onClick={() => setFocus(true)}>⛶　专注阅读</button>
     <MarkdownBody content={props.content} evidence={props.evidence}/>
-    {focus && <FocusReader {...props} onExit={() => {setFocus(false);requestAnimationFrame(() => opener.current?.focus({preventScroll:true}));}}/>}</>;
+    {focus && <FocusReader {...props} figures={figures} onExit={() => {setFocus(false);requestAnimationFrame(() => opener.current?.focus({preventScroll:true}));}}/>}</>;
 }
