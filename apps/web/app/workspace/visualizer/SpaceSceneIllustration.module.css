@@ -1,4 +1,5 @@
 .plate {
+    display: flow-root;
     background: #13121c;
     color: var(--ink);
     isolation: isolate;
@@ -31,7 +32,7 @@
 
 .leader {
     stroke: #a8a2bd;
-    stroke-opacity: .52;
+    stroke-opacity: .42;
     stroke-width: 1.25;
 }
 
@@ -58,11 +59,11 @@
 }
 
 .callout[data-highlighted="true"] .target {
-    fill: #2d283a;
+    fill: color-mix(in oklab, var(--accent) 10%, #191722);
 }
 
 .callout[aria-pressed="true"] .target {
-    stroke: var(--accent);
+    stroke: color-mix(in oklab, var(--accent) 66%, var(--line));
 }
 
 .callout:focus-visible .target {
@@ -71,28 +72,38 @@
 }
 
 .switcher {
-    display: flex;
-    gap: .35rem;
-    padding: .65rem .75rem;
-    border-block-end: 1px solid #343041;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    inline-size: fit-content;
+    margin: .65rem .75rem .05rem auto;
+    padding: .16rem;
+    border: 1px solid var(--grid);
+    border-radius: .62rem;
+    background: #100f18;
 }
 
 .switcher button {
-    padding: .3rem .68rem;
+    min-block-size: 1.75rem;
+    padding: .18rem .65rem;
     border: 1px solid transparent;
-    border-radius: .35rem;
-    color: #c9c1d7;
+    border-radius: .42rem;
+    color: var(--muted);
     background: transparent;
     cursor: pointer;
     font: inherit;
-    font-size: .85rem;
+    font-size: .78rem;
 }
 
-.switcher button:hover,
 .switcher button[aria-pressed="true"] {
-    color: #f4f0fc;
-    background: #2d283a;
-    border-color: #716080;
+    color: var(--ink);
+    background: linear-gradient(135deg in oklab, #302941, #222335);
+    border-color: #504761;
+    font-weight: 600;
+}
+
+.switcher button:hover:not([aria-pressed="true"]) {
+    color: var(--ink);
+    background: var(--control-hover);
 }
 
 .switcher button:focus-visible {

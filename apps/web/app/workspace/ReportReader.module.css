@@ -1,5 +1,35 @@
 .open,:where(.focus) button,.dismiss { font:inherit; cursor:pointer; color:#d8d2ee; border:1px solid #484357; background:#24222f; border-radius:8px; padding:5px 12px }
 .open { font-size:12px; margin:0 0 14px }
+.visualizationStatus {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .35rem .75rem;
+  margin: 0 0 .55rem;
+  padding: .36rem .52rem .36rem .7rem;
+  border: 1px solid #383341;
+  border-radius: .55rem;
+  color: #cfc6de;
+  background: #211e2a;
+  font: .8rem/1.5 "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+.visualizationStatus span { display: inline-flex; align-items: center; gap: .45rem; }
+.visualizationStatus span::before { content: ""; inline-size: .35rem; block-size: .35rem; border-radius: 50%; background: #d2ad90; }
+.visualizationStatus[data-generating="true"] span::before { background: #b9a9ec; }
+.visualizationStatus button {
+  min-block-size: 1.75rem;
+  padding: .16rem .58rem;
+  border: 1px solid #544c65;
+  border-radius: .34rem;
+  color: #e4dcf7;
+  background: #2e283d;
+  font: inherit;
+  cursor: pointer;
+}
+.visualizationStatus button:hover:not(:disabled) { background: #392f4c; }
+.visualizationStatus button:focus-visible { outline: 2px solid #b9a9ec; outline-offset: 2px; }
+.visualizationStatus button:disabled { opacity: .58; cursor: default; }
 .body .cite { display:inline; font:600 .79em/1.4 ui-monospace,monospace; padding:1px 4px; margin:0 1px; border-radius:4px; border:1px solid #655b83; color:#d9ceff; background:#302b41; cursor:pointer }
 .body :is(p,li,td):has(.cite[data-selected="true"]) { background:#403847; border-radius:4px }
 .card { inset:auto; margin:0; position:fixed; box-sizing:border-box; width:min(325px,94vw); max-height:65vh; overflow:auto; padding:17px 20px; color:#edeaf7; background:#242231; border:1px solid #80738d; border-top:3px solid #bdabef; border-radius:12px; box-shadow:0 15px 48px #0009; font:14px/1.65 "Segoe UI","Microsoft YaHei",sans-serif; overflow-wrap:anywhere; white-space:normal }

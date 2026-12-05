@@ -230,12 +230,13 @@ export default function SpaceSceneIllustration({
                             const { feature } = mark;
                             const label = Array.from(feature.label);
                             const text = label.length > 12 ? `${label.slice(0, 11).join('')}…` : feature.label;
-                            const start = side === 0 ? 18 : 726;
+                            const width = Math.max(42, Array.from(text).reduce((sum, character) => sum + (/^[\u0000-\u00ff]$/.test(character) ? 10 : 17), 18));
+                            const start = side === 0 ? 234 - width : 726;
                             return <g key={feature.id} {...featureControl(mark)} className={styles.callout} ref={element => {
                                 if (element) labelControls.current.set(feature.id, element);
                                 else labelControls.current.delete(feature.id);
                             }}>
-                                <rect x={start} y={y - 13} width="216" height="26" rx="4" className={styles.target} />
+                                <rect x={start} y={y - 13} width={width} height="26" rx="5" className={styles.target} />
                                 <text x={side === 0 ? 224 : 736} y={y} textAnchor={side === 0 ? 'end' : 'start'}
                                     dominantBaseline="central" className={styles.label}>{text}</text>
                             </g>;
