@@ -2,6 +2,8 @@ export type Item = {
     id: string;
     label: string;
     detail?: string;
+    citations?: number[];
+    evidence_label?: string;
     tone?: number;
 };
 export type Edge = {
@@ -10,6 +12,7 @@ export type Edge = {
     target: string;
     label: string;
     detail?: string;
+    citations?: number[];
     directed?: boolean;
     back?: boolean;
 };
@@ -118,11 +121,12 @@ const id = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1e15;
 const opt = (v: unknown, f: (v: any) => boolean) => v == null || f(v);
 const array = (v: unknown, max = 200): v is O[] => Array.isArray(v) && v.length <= max;
-const item = (v: unknown): v is O => obj(v) && id(v.id) && text(v.label) && opt(v.detail, text) && opt(v.tone, t => Number.isInteger(t) && t >= 0 && t <= 5);
+const citations = (v: unknown): v is number[] => Array.isArray(v) && v.length > 0 && v.length <= 8 && v.every(n => Number.isSafeInteger(n) && n > 0) && new Set(v).size === v.length;
+const item = (v: unknown): v is O => obj(v) && id(v.id) && text(v.label) && opt(v.citations, citations) && opt(v.detail, text) && opt(v.tone, t => Number.isInteger(t) && t >= 0 && t <= 5);
 const unique = (v: O[]) => new Set(v.map(x => x.id)).size === v.length;
 const fields = (v: O, required: string[], optional: string[] = []) => required.every(key => Object.hasOwn(v, key)) && Object.keys(v).every(key => required.includes(key) || optional.includes(key));
 const safeText = (v: unknown, limit: number): v is string => typeof v === 'string' && !!v.trim() && Array.from(v).length <= limit && !/<[^>]*>|(?:https?:\/\/|www\.|file:|javascript:|data:|[a-z]:[\\/]|\\\\|(?:^|\s)(?:\.{1,2}[\\/]|~\/|\/[^\s]+))/i.test(v) && !/[\x00-\x08\x0b-\x1f]/.test(v);
-const strictItem = (v: unknown, extra: string[] = []): v is O => obj(v) && fields(v, ['id', 'label'], ['detail', 'tone', ...extra]) && id(v.id) && safeText(v.label, 100) && (!Object.hasOwn(v, 'detail') || safeText(v.detail, 500)) && (!Object.hasOwn(v, 'tone') || (Number.isInteger(v.tone) && v.tone >= 0 && v.tone <= 5));
+const strictItem = (v: unknown, extra: string[] = []): v is O => obj(v) && fields(v, ['id', 'label'], ['detail', 'tone', 'citations', ...extra]) && opt(v.citations, citations) && id(v.id) && safeText(v.label, 100) && (!Object.hasOwn(v, 'detail') || safeText(v.detail, 500)) && (!Object.hasOwn(v, 'tone') || (Number.isInteger(v.tone) && v.tone >= 0 && v.tone <= 5));
 const orbit = (d: O) => item(d.center) && array(d.rings, 30) && d.rings.length > 0 && d.rings.every(r => obj(r) && id(r.id) && opt(r.label, text)) && unique(d.rings) && array(d.objects, 100) && d.objects.every(o => item(o) && text(o.ring) && d.rings.some((r: O) => r.id === o.ring) && opt(o.angle, n => num(n) && n >= 0 && n < 360) && opt(o.appearance, a => ['rocky', 'gas', 'ice', 'ringed'].includes(a))) && unique([d.center, ...d.objects]);
 const date = (v: unknown) => {
     if (!text(v) || !/^\d{4}(?:-\d{2}(?:-\d{2})?)?$/.test(v))
@@ -150,7 +154,7 @@ function valid(v: unknown): v is Figure {
     if (v.kind === 'timeline')
         return ['sequence', 'calendar'].includes(d.scale) && array(d.events, 100) && d.events.length > 0 && d.events.every(e => item(e) && opt(e.start, date) && opt(e.end, date) && (!e.end || (e.start && e.end >= e.start)) && opt(e.group, text)) && unique(d.events);
     if (v.kind === 'network' || v.kind === 'flow') {
-        if (!array(d.nodes, 100) || !d.nodes.length || !d.nodes.every(item) || !array(d.edges, 200) || !d.edges.every(e => obj(e) && id(e.id) && id(e.source) && id(e.target) && text(e.label) && opt(e.detail, text) && opt(e.directed, b => typeof b === 'boolean') && opt(e.back, b => typeof b === 'boolean') && d.nodes.some((n: O) => n.id === e.source) && d.nodes.some((n: O) => n.id === e.target)) || !unique([...d.nodes, ...d.edges]))
+        if (!array(d.nodes, 100) || !d.nodes.length || !d.nodes.every(item) || !array(d.edges, 200) || !d.edges.every(e => obj(e) && id(e.id) && id(e.source) && id(e.target) && text(e.label) && opt(e.citations, citations) && opt(e.detail, text) && opt(e.directed, b => typeof b === 'boolean') && opt(e.back, b => typeof b === 'boolean') && d.nodes.some((n: O) => n.id === e.source) && d.nodes.some((n: O) => n.id === e.target)) || !unique([...d.nodes, ...d.edges]))
             return false;
         if (v.kind === 'flow') {
             const done = new Set<string>();
@@ -166,7 +170,7 @@ function valid(v: unknown): v is Figure {
         return true;
     }
     if (v.kind === 'hierarchy') {
-        if (!array(d.nodes, 100) || !d.nodes.length || !d.nodes.every(n => item(n) && opt(n.parent, text)) || !unique(d.nodes) || d.nodes.filter(n => !n.parent).length !== 1)
+        if (!array(d.nodes, 100) || !d.nodes.length || !d.nodes.every(n => item(n) && opt(n.parent, text) && opt(n.evidence_label, label => citations(n.citations) && safeText(label, 18))) || !unique(d.nodes) || d.nodes.filter(n => !n.parent).length !== 1)
             return false;
         return d.nodes.every(n => {
             const seen = new Set<string>();

@@ -417,6 +417,14 @@
   gap: .35rem;
 }
 
+.evidenceLabel {
+  color: var(--muted);
+  font-size: .78rem;
+  line-height: 1.4;
+  border-inline-start: 2px solid var(--accent);
+  padding-inline-start: .45rem;
+}
+
 .figure .expand { padding: 0; }
 
 @media (prefers-reduced-motion: reduce) {

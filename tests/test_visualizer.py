@@ -14,6 +14,28 @@ from apps.api.main import report_visualization, retry_report_visualization
 
 
 class VisualizerTests(unittest.TestCase):
+    def test_node_evidence_only_links_published_citations(self):
+        markdown = '# Study\nObserved result \\[1\\]. Another finding \\[2\\].\n\n## 参考文献\n\n- \\[1\\] Source\n- \\[3\\] Uncited'
+        nodes = [{'id': 'root', 'label': 'Studies'}]
+        for name, citations in [('ok', [1, 1]), ('body_only', [2]), ('listed_only', [3]),
+                                ('mixed', [1, 4]), ('boolean', [True]), ('legacy', None)]:
+            node = {'id': name, 'parent': 'root', 'label': name}
+            if citations is not None:
+                node.update(citations=citations, evidence_label='摘要报告了结果')
+            nodes.append(node)
+        figure = {'id': 'tree', 'kind': 'hierarchy', 'title': 'Studies', 'summary': 'Findings',
+                  'data': {'nodes': nodes}}
+        with patch('src.agents.visualizer.structured', return_value=Output(version=1, figures=[figure])):
+            result = generate(markdown)
+        self.assertEqual(result['status'], 'ready')
+        root, valid, *others = result['figures'][0]['data']['nodes']
+        self.assertNotIn('citations', root)
+        self.assertEqual(valid['citations'], [1])
+        self.assertEqual(valid['evidence_label'], '摘要报告了结果')
+        for node in others:
+            self.assertNotIn('citations', node)
+            self.assertNotIn('evidence_label', node)
+
     def test_space_scene_layouts_and_legacy_orbit(self):
         from src.agents.visualizer import validate_figure
 

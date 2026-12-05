@@ -20,9 +20,11 @@ const cx = (...values: (string | undefined | false)[]) => values.filter(Boolean)
 const shortLabel = (label: string) => label.length > 14 ? `${label.slice(0, 14)}…` : label;
 const nodesLabel = (nodes: Item[], id: string) => nodes.find(n => n.id === id)?.label ?? id;
 const dateValue = (s: string) => { const [y, m = 1, d = 1] = s.split('-').map(Number); const t = new Date(0); t.setUTCFullYear(y, m - 1, d); t.setUTCHours(0, 0, 0, 0); return t.getTime(); };
-function FigureContent({ figure }: {
+type FigureProps = {
     figure: Figure;
-}) {
+    renderCitations: (numbers: number[]) => ReactNode;
+};
+function FigureContent({ figure, renderCitations }: FigureProps) {
     const [selected, setSelected] = useState<string | null>(null);
     const [preview, setPreview] = useState<string | null>(null);
     const [engineFailed, setEngineFailed] = useState(false);
@@ -153,6 +155,7 @@ function FigureContent({ figure }: {
                             next.add(node.id);
                         return next;
                     })} />}<button type="button" className={styles.listButton} aria-pressed={selected === node.id} onMouseEnter={() => setPreview(node.id)} onMouseLeave={() => setPreview(null)} onFocus={() => setPreview(node.id)} onBlur={() => setPreview(null)} onClick={e => activate(node.id, e.currentTarget)}>{node.label}</button>
+          {node.evidence_label && <span className={styles.evidenceLabel}>{node.evidence_label}</span>}
         </div>{open && children.length > 0 && <ul>{children.map(branch)}</ul>}</li>;
         };
         graphic = <ul className={styles.tree}>{branch(root)}</ul>;
@@ -204,7 +207,7 @@ function FigureContent({ figure }: {
         while (id && !seen.has(id)) { seen.add(id); id = edges.find(edge => edge.source === id)?.target; }
         return seen.size === nodes.length && !id;
     })();
-    const shallowHierarchy = figure.kind === 'hierarchy' && figure.data.nodes.every(node => !node.parent || !figure.data.nodes.find(parent => parent.id === node.parent)?.parent);
+    const shallowHierarchy = figure.kind === 'hierarchy' && figure.data.nodes.every(node => !node.evidence_label && (!node.parent || !figure.data.nodes.find(parent => parent.id === node.parent)?.parent));
     let engine: ReactNode = null;
     if (!engineFailed) {
         if (orbitFigure) engine = <OrbitIllustration {...rendererProps} figure={orbitFigure}/>;
@@ -268,6 +271,7 @@ function FigureContent({ figure }: {
         <strong className={styles.detailTitle}>{current.label}</strong>
         {current.description && <p>{current.description}</p>}
         {current.detail && <p>{current.detail}</p>}
+        {current.id === selected && current.citations && renderCitations(current.citations)}
       </div>
       {selected && <button type="button" className={styles.close} aria-label="关闭详情" title="关闭详情" onClick={close} />}
     </div>}
@@ -292,6 +296,6 @@ class FigureBoundary extends Component<{ figure: Figure; children: ReactNode }, 
     }
 }
 
-export default function VisualizerFigure({ figure }: { figure: Figure }) {
-    return <FigureBoundary key={figure.id} figure={figure}><FigureContent figure={figure} /></FigureBoundary>;
+export default function VisualizerFigure(props: FigureProps) {
+    return <FigureBoundary key={props.figure.id} figure={props.figure}><FigureContent {...props} /></FigureBoundary>;
 }

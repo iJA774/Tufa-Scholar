@@ -53,7 +53,7 @@ const stageText: Record<string, string> = {
   researcher: "搜索与整理证据",
   analyst: "分析研究证据",
   reporter: "整理最终报告",
-  visualizer: "正在生成图解",
+  visualizer: "正文已完成，正在生成图解",
 };
 
 function modeText(mode?: ResearchMode) {
@@ -735,7 +735,7 @@ export default function ResearchChat({
               <div className={styles.messageLabel}>{message.role === "user" ? "你" : `TUFA · ${modeText(messageRun?.research_mode)}`}</div>
               {message.role === "assistant" && message.run_id && <ResearchActivity items={messageRun?.subtasks} />}
               <div className={`${styles.messageContent} ${message.metadata?.report_id ? styles.messageMarkdown : ""}`}>
-                {awaitingVisuals ? "正在生成图解" : message.role === "assistant" && message.metadata?.report_id ? <ReportReader key={message.id} reportId={message.metadata.report_id} sourceContent={message.content} title={conversationTitle || undefined} evidence={message.metadata.evidence}
+                {awaitingVisuals ? "正文已完成，正在生成图解" : message.role === "assistant" && message.metadata?.report_id ? <ReportReader key={message.id} reportId={message.metadata.report_id} sourceContent={message.content} title={conversationTitle || undefined} evidence={message.metadata.evidence}
                   content={displayReport(message.content, message.run_id === noticeRun?.id && !!fallbackEvent)}/> : message.content}
               </div>
               {message.role === "user" && message.run_id && <div className={styles.questionActions}>

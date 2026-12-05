@@ -10,6 +10,7 @@ import VisualizerFigure from "./visualizer/VisualizerFigure";
 import { parseVisualization, type Figure, type Visualization } from "./visualizer/types";
 
 type ReaderProps = { content: string; sourceContent?: string; evidence?: Citation[]; title?: string; reportId?: number; figures?: Figure[] };
+const noFigures: Figure[] = [];
 type Reference = { label: string; url?: string; evidence: Citation[] };
 type Node = { type: string; value?: string; children?: Node[]; data?: object; position?: {start: {offset?: number; line?: number}; end: {offset?: number}} };
 const bibliography = /^## 参考文献[ \t]*\r?$/m;
@@ -75,7 +76,7 @@ function citationPlugin(refs: Map<number, Reference>, markdown: string) {
   };
 }
 
-function MarkdownBody({ content, sourceContent, evidence, figures = [] }: ReaderProps) {
+function MarkdownBody({ content, sourceContent, evidence, figures = noFigures }: ReaderProps) {
   const refs = useMemo(() => references(content, evidence || []), [content, evidence]);
   const plugins = useMemo(() => [remarkGfm, citationPlugin(refs, content), figurePlugin(figures, content, sourceContent || content)], [content, sourceContent, refs, figures]);
   const [selection, select] = useState<{ number: number; anchor: HTMLButtonElement }>();
@@ -117,13 +118,20 @@ function MarkdownBody({ content, sourceContent, evidence, figures = [] }: Reader
       div: ({node, children}) => {
         const index = node?.properties?.dataFigureIndex;
         const figure = typeof index === "string" ? figures[Number(index)] : undefined;
-        return figure ? <div data-visualization="true"><VisualizerFigure figure={figure}/></div> : <div>{children}</div>;
+        return figure ? <div data-visualization="true" data-figure-title={figure.title} tabIndex={-1}>
+          <VisualizerFigure figure={figure} renderCitations={numbers => {
+            const published = numbers.filter(n => refs.has(n));
+            return published.length > 0 && <div className={styles.figureCitations}>核对证据 {published.map(n =>
+              <button key={n} type="button" className={styles.cite} aria-label={`核对引用 ${n}`}
+                onClick={event => select({number:n, anchor:event.currentTarget})}>[{n}]</button>)}</div>;
+          }}/>
+        </div> : <div>{children}</div>;
       },
       h2: ({children}) => <h2 data-references={children === "参考文献" || undefined}>{children}</h2>,
       a: ({href, children}) => { const url = reportLink(href); return url ? <a href={url} target="_blank" rel="noopener noreferrer">{children}</a> : <span>{children}</span>; },
       button: ({value, children}) => <button type="button" className={styles.cite} aria-label={`核对引用 ${value}`}
         onClick={e => select({number:Number(value), anchor:e.currentTarget})}>{children}</button>,
-  }), [figures]);
+  }), [figures, refs]);
   return <div className={styles.body}>
     <ReactMarkdown remarkPlugins={plugins} skipHtml components={components}>{content}</ReactMarkdown>
     {selection && ref && <div ref={popover} popover="auto" className={styles.card} role="region" aria-label="引用证据">
@@ -145,23 +153,37 @@ function MarkdownBody({ content, sourceContent, evidence, figures = [] }: Reader
 function FocusReader({ title, ...props }: ReaderProps & {onExit: () => void}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const viewport = useRef<HTMLElement>(null);
-  const [headings, setHeadings] = useState<HTMLElement[]>([]);
+  const [sections, setSections] = useState<{heading?: HTMLElement; figures: HTMLElement[]}[]>([]);
   const [current, setCurrent] = useState(0);
   useLayoutEffect(() => {
     const modal = dialog.current!;
     modal.showModal();
-    const list = Array.from(viewport.current!.querySelectorAll<HTMLElement>("h1,h2,h3")).filter(heading => !heading.closest("[data-visualization]"));
-    setHeadings(list);
     return () => modal.close();
-  }, [props.content]);
+  }, []);
+  useLayoutEffect(() => {
+    const entries: typeof sections = [];
+    for (const element of viewport.current!.querySelectorAll<HTMLElement>("h1,h2,h3,[data-visualization]")) {
+      if (element.hasAttribute("data-visualization")) {
+        if (!entries.length) entries.push({figures: []});
+        entries[entries.length - 1].figures.push(element);
+      } else if (!element.closest("[data-visualization]")) {
+        entries.push({heading: element, figures: []});
+      }
+    }
+    setSections(entries);
+  }, [props.content, props.figures]);
   return <dialog ref={dialog} className={styles.focus} aria-label="专注阅读" onCancel={e => { e.preventDefault(); props.onExit(); }}>
     <header><strong>{title || "研究报告"}</strong><button type="button" autoFocus onClick={props.onExit}>退出专注　Esc</button></header>
-    <div className={styles.spread}>{headings.length > 0 && <nav aria-label="报告目录"><strong>报告目录</strong>{headings.map((h,i) =>
-      <button type="button" key={i} aria-current={current===i ? "location" : undefined} onClick={() => { setCurrent(i); h.scrollIntoView({block:"start"}); }}>{h.textContent}</button>)}</nav>}
+    <div className={styles.spread}>{sections.length > 0 && <nav aria-label="报告目录"><strong>报告目录</strong>{sections.map(({heading, figures},i) =>
+      <div key={i} className={styles.navRow}>{heading && <button type="button" aria-current={current===i ? "location" : undefined} onClick={() => { setCurrent(i); heading.scrollIntoView({block:"start"}); }}>{heading.textContent}</button>}
+        {figures.map((element, index) => <button type="button" key={index} className={styles.figureJump}
+          title={element.dataset.figureTitle} aria-label={`跳到图解：${element.dataset.figureTitle}`} onClick={() => {
+            element.scrollIntoView({block:"start"}); element.focus({preventScroll:true});
+          }}>{figures.length > 1 ? `图 ${index+1}` : "图"}</button>)}</div>)}</nav>}
       <article ref={viewport} onScroll={e => {
         const box=e.currentTarget; const top=box.getBoundingClientRect().top+64;
-        let at=0; headings.forEach((h,i) => {if(h.getBoundingClientRect().top<=top) at=i;});
-        if(box.scrollTop>0 && box.scrollHeight-box.clientHeight-box.scrollTop<2) at=headings.length-1;
+        let at=0; sections.forEach(({heading},i) => {if(heading && heading.getBoundingClientRect().top<=top) at=i;});
+        if(box.scrollTop>0 && box.scrollHeight-box.clientHeight-box.scrollTop<2) at=sections.length-1;
         setCurrent(at);
       }}><MarkdownBody {...props}/></article></div>
   </dialog>;
@@ -228,15 +250,15 @@ export default function ReportReader(props: ReaderProps) {
   const [focus,setFocus] = useState(false);
   const {state, retrying, retry, reload} = useVisualization(props.reportId);
   const visualization = state?.data;
-  const figures = visualization?.status === "ready" ? visualization.figures : [];
+  const figures = visualization?.status === "ready" ? visualization.figures : noFigures;
   const canRetry = visualization?.status === "failed" || visualization?.status === "interrupted";
   const generating = retrying || visualization?.status === "pending" || visualization?.status === "running";
   const opener = useRef<HTMLButtonElement>(null);
   return <>{(canRetry || generating || state?.error) && <div className={styles.visualizationStatus} data-generating={generating}>
-      <span role="status">{generating ? "正在生成图解" : state?.error ? "图解状态暂不可用。" : "图解未能生成。"}</span>
+      <span role="status">{generating ? "正文已完成，正在生成图解" : state?.error ? "图解状态暂不可用。" : "图解未能生成。"}</span>
       {canRetry && <button type="button" disabled={retrying} onClick={() => { opener.current?.focus({preventScroll:true}); void retry(); }}>重试图解</button>}
       {state?.error && <button type="button" onClick={reload}>重新读取</button>}
-    </div>}<button ref={opener} className={styles.open} type="button" onClick={() => setFocus(true)}>⛶　专注阅读</button>
+    </div>}<button ref={opener} className={styles.open} type="button" onClick={() => setFocus(true)}>⛶　专注阅读{figures.length > 0 && ` · ${figures.length} 张图解`}</button>
     <MarkdownBody content={props.content} evidence={props.evidence}/>
     {focus && <FocusReader {...props} figures={figures} onExit={() => {setFocus(false);requestAnimationFrame(() => opener.current?.focus({preventScroll:true}));}}/>}</>;
 }
