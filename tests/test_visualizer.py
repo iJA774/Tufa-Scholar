@@ -44,6 +44,27 @@ class VisualizerTests(unittest.TestCase):
         self.assertTrue(sampled.startswith('# Heading\n'))
         self.assertTrue(sampled.endswith('x' * 100))
 
+    def test_retired_hotspot_canvas_is_rejected(self):
+        retired = {
+            'id': 'map', 'kind': 'hotspots', 'title': 'Map', 'summary': 'Locations',
+            'data': {'shapes': [], 'spots': [{'id': 'a', 'label': 'A', 'x': 0.5, 'y': 0.5}]},
+        }
+        orbit = {
+            'id': 'orbit', 'kind': 'orbit', 'title': 'Solar system', 'summary': 'Orbital order',
+            'data': {
+                'center': {'id': 'sun', 'label': 'Sun'},
+                'rings': [{'id': 'inner'}],
+                'objects': [{'id': 'earth', 'label': 'Earth', 'ring': 'inner'}],
+            },
+        }
+        for figures, status, expected in [([retired], 'failed', []), ([retired, orbit], 'ready', [orbit])]:
+            with self.subTest(status=status), patch(
+                'src.agents.visualizer.structured', return_value=Output(version=1, figures=figures)
+            ):
+                result = generate('# Solar system\nEarth orbits the Sun.')
+                self.assertEqual(result['status'], status)
+                self.assertEqual(result['figures'], expected)
+
     def test_relationships_and_numeric_bounds(self):
         from src.agents.visualizer import validate_figure
 

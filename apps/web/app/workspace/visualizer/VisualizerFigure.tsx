@@ -6,7 +6,6 @@ import InfographicIllustration from './InfographicIllustration';
 import ChartIllustration from './ChartIllustration';
 import GraphIllustration from './GraphIllustration';
 import OrbitIllustration from './OrbitIllustration';
-import HotspotIllustration from './HotspotIllustration';
 import { getIllustrationVariables } from './illustrationStyle';
 type Selectable = Item & {
     description?: string;
@@ -29,7 +28,7 @@ function FigureContent({ figure }: {
     const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
     const trigger = useRef<HTMLElement | SVGElement | null>(null);
     const marker = useId().replace(/:/g, '');
-    const items: Selectable[] = figure.kind === 'orbit' ? [figure.data.center, ...figure.data.objects] : figure.kind === 'timeline' ? figure.data.events.map(event => ({ ...event, description: `${event.start ?? '日期未知'}${event.end ? ` – ${event.end}` : ''}${event.group ? ` · ${event.group}` : ''}` })) : figure.kind === 'network' || figure.kind === 'flow' ? [...figure.data.nodes, ...figure.data.edges.map(e => ({ ...e, description: `${nodesLabel(figure.data.nodes, e.source)} ${figure.kind === 'flow' || e.directed ? '→' : '—'} ${nodesLabel(figure.data.nodes, e.target)}${e.back ? '（返回）' : ''}` }))] : figure.kind === 'hierarchy' ? figure.data.nodes : figure.kind === 'chart' ? figure.data.series.flatMap(s => s.points.map(p => ({ ...p, description: `${s.label}：${p.y === null ? '缺失' : `${p.y}${figure.data.unit ? ` ${figure.data.unit}` : ''}`}${p.low != null && p.high != null ? `（${p.low}–${p.high}）` : ''}` }))) : figure.data.spots;
+    const items: Selectable[] = figure.kind === 'orbit' ? [figure.data.center, ...figure.data.objects] : figure.kind === 'timeline' ? figure.data.events.map(event => ({ ...event, description: `${event.start ?? '日期未知'}${event.end ? ` – ${event.end}` : ''}${event.group ? ` · ${event.group}` : ''}` })) : figure.kind === 'network' || figure.kind === 'flow' ? [...figure.data.nodes, ...figure.data.edges.map(e => ({ ...e, description: `${nodesLabel(figure.data.nodes, e.source)} ${figure.kind === 'flow' || e.directed ? '→' : '—'} ${nodesLabel(figure.data.nodes, e.target)}${e.back ? '（返回）' : ''}` }))] : figure.kind === 'hierarchy' ? figure.data.nodes : figure.data.series.flatMap(s => s.points.map(p => ({ ...p, description: `${s.label}：${p.y === null ? '缺失' : `${p.y}${figure.data.unit ? ` ${figure.data.unit}` : ''}`}${p.low != null && p.high != null ? `（${p.low}–${p.high}）` : ''}` })));
     const current = items.find(i => i.id === (preview ?? selected));
     const activate = useCallback((id: string, target: HTMLElement | SVGElement) => { trigger.current = target; setSelected(s => s === id ? null : id); }, []);
     const failEngine = useCallback(() => setEngineFailed(true), []);
@@ -157,14 +156,6 @@ function FigureContent({ figure }: {
         };
         graphic = <ul className={styles.tree}>{branch(root, [])}</ul>;
     }
-    else if (figure.kind === 'hotspots') {
-        const { shapes, spots } = figure.data;
-        graphic = <>{shapes.map((s, i) => s.kind === 'rect' ? <rect key={i} className={tone(i, s.tone)} x={s.x * 800} y={s.y * 400} width={s.width * 800} height={s.height * 400}/> : s.kind === 'ellipse' ? <ellipse key={i} className={tone(i, s.tone)} cx={(s.x + s.width / 2) * 800} cy={(s.y + s.height / 2) * 400} rx={s.width * 400} ry={s.height * 200}/> : <line key={i} className={cx(styles.edge, tone(i, s.tone))} x1={s.x * 800} y1={s.y * 400} x2={(s.x + s.width) * 800} y2={(s.y + s.height) * 400}/>)}
-      {spots.map((s, i) => <g key={s.id} {...props(s, i)}>
-        <circle cx={s.x * 800} cy={s.y * 400} r="13"/>
-        <text className={styles.nodeLabel} x={s.x * 800 + (s.x > .7 ? -17 : 17)} y={s.y * 400 + 5} textAnchor={s.x > .7 ? "end" : "start"}>{shortLabel(s.label)}</text>
-      </g>)}</>;
-    }
     else {
         const { series, mode, x_label, y_label, unit } = figure.data;
         const points = series.flatMap(s => s.points);
@@ -216,7 +207,6 @@ function FigureContent({ figure }: {
     let engine: ReactNode = null;
     if (!engineFailed) {
         if (figure.kind === 'orbit') engine = <OrbitIllustration {...rendererProps} figure={figure}/>;
-        else if (figure.kind === 'hotspots') engine = <HotspotIllustration {...rendererProps} figure={figure}/>;
         else if (figure.kind === 'chart' || (figure.kind === 'timeline' && figure.data.scale === 'calendar' && figure.data.events.some(event => event.start))) engine = <ChartIllustration {...rendererProps} figure={figure}/>;
         else if (figure.kind === 'network' || (figure.kind === 'flow' && !linearFlow)) engine = <GraphIllustration {...rendererProps} figure={figure}/>;
         else if ((figure.kind === 'timeline' && figure.data.scale === 'sequence') || figure.kind === 'flow' || (figure.kind === 'hierarchy' && shallowHierarchy)) engine = <InfographicIllustration {...rendererProps} figure={figure}/>;

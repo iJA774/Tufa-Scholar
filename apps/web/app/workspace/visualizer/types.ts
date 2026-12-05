@@ -83,24 +83,6 @@ export type Figure = Base & ({
             points: Point[];
         }[];
     };
-} | {
-    kind: 'hotspots';
-    data: {
-        shapes: {
-            kind: 'rect' | 'ellipse' | 'line';
-            x: number;
-            y: number;
-            width: number;
-            height: number;
-            tone?: number;
-        }[];
-        spots: (Item & {
-            x: number;
-            y: number;
-            width?: number;
-            height?: number;
-        })[];
-    };
 });
 export type Visualization = {
     version: 1;
@@ -112,7 +94,6 @@ const obj = (v: unknown): v is O => !!v && typeof v === 'object' && !Array.isArr
 const text = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 2000;
 const id = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(v);
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1e15;
-const unit = (v: unknown): v is number => num(v) && v >= 0 && v <= 1;
 const opt = (v: unknown, f: (v: any) => boolean) => v == null || f(v);
 const array = (v: unknown, max = 200): v is O[] => Array.isArray(v) && v.length <= max;
 const item = (v: unknown): v is O => obj(v) && id(v.id) && text(v.label) && opt(v.detail, text) && opt(v.tone, t => Number.isInteger(t) && t >= 0 && t <= 5);
@@ -168,8 +149,6 @@ function valid(v: unknown): v is Figure {
     }
     if (v.kind === 'chart')
         return ['bar', 'line', 'scatter'].includes(d.mode) && text(d.x_label) && text(d.y_label) && opt(d.unit, text) && array(d.series, 20) && d.series.length > 0 && d.series.every(s => obj(s) && id(s.id) && text(s.label) && array(s.points, 100) && s.points.every(p => item(p) && (p.y === null || num(p.y)) && opt(p.x, num) && (d.mode !== 'scatter' || num(p.x)) && ((p.low == null && p.high == null) || (num(p.low) && num(p.high) && num(p.y) && p.low <= p.y && p.y <= p.high)))) && unique([...d.series, ...d.series.flatMap(s => s.points)]);
-    if (v.kind === 'hotspots')
-        return array(d.shapes, 100) && d.shapes.every(s => obj(s) && ['rect', 'ellipse', 'line'].includes(s.kind) && unit(s.x) && unit(s.y) && unit(s.width) && unit(s.height) && s.x + s.width <= 1 && s.y + s.height <= 1 && opt(s.tone, t => Number.isInteger(t) && t >= 0 && t <= 5)) && array(d.spots, 100) && d.spots.every(s => item(s) && unit(s.x) && unit(s.y) && opt(s.width, unit) && opt(s.height, unit) && s.x - (s.width ?? 0) / 2 >= 0 && s.x + (s.width ?? 0) / 2 <= 1 && s.y - (s.height ?? 0) / 2 >= 0 && s.y + (s.height ?? 0) / 2 <= 1) && unique(d.spots);
     return false;
 }
 export function parseVisualization(value: unknown): Visualization | null {

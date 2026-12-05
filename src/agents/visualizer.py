@@ -122,7 +122,6 @@ def validate_figure(f, anchors):
         'timeline': _validate_timeline,
         'hierarchy': _validate_hierarchy,
         'chart': _validate_chart,
-        'hotspots': _validate_hotspots,
     }
     if k in ('network', 'flow'):
         _validate_graph(d, k)
@@ -257,38 +256,6 @@ def _validate_chart(d):
     if len(targets) > MAX_ITEMS:
         raise ValueError('count')
     _unique(targets)
-
-def _validate_hotspots(d):
-    _check(d, ('shapes', 'spots'))
-    _array(d['shapes'], MAX_ITEMS, 0)
-    _array(d['spots'])
-    for shape in d['shapes']:
-        _check(shape, ('kind', 'x', 'y', 'width', 'height'), ('tone',))
-        if shape['kind'] not in ('rect', 'ellipse', 'line'):
-            raise ValueError('shape')
-        if 'tone' in shape and (type(shape['tone']) is not int or not 0 <= shape['tone'] <= 5):
-            raise ValueError('tone')
-        _bounds(shape)
-    for spot in d['spots']:
-        _item(spot, ('x', 'y', 'width', 'height'))
-        _bounds(spot, center=True)
-    _unique(d['spots'])
-
-def _bounds(item, center=False):
-    for key in ('x', 'y', 'width', 'height'):
-        if key in item:
-            _number(item[key])
-            if not 0 <= item[key] <= 1:
-                raise ValueError('bounds')
-    if 'x' not in item or 'y' not in item:
-        raise ValueError('bounds')
-    for axis, dim in (('x', 'width'), ('y', 'height')):
-        size = item.get(dim, 0)
-        if center:
-            if item[axis] - size / 2 < 0 or item[axis] + size / 2 > 1:
-                raise ValueError('bounds')
-        elif item[axis] + size > 1:
-            raise ValueError('bounds')
 
 def generate(markdown, model_options=None):
     if not markdown.strip():
