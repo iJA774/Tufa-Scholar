@@ -230,12 +230,13 @@ export default function ReportReader(props: ReaderProps) {
   const visualization = state?.data;
   const figures = visualization?.status === "ready" ? visualization.figures : [];
   const canRetry = visualization?.status === "failed" || visualization?.status === "interrupted";
+  const generating = retrying || visualization?.status === "pending" || visualization?.status === "running";
   const opener = useRef<HTMLButtonElement>(null);
-  return <>{(canRetry || retrying || visualization?.status === "pending" || visualization?.status === "running" || state?.error) && <p role="status">
-      {retrying || visualization?.status === "pending" || visualization?.status === "running" ? "正在生成图解" : state?.error ? "图解状态暂不可用。" : "图解未能生成。"}
+  return <>{(canRetry || generating || state?.error) && <div className={styles.visualizationStatus} data-generating={generating}>
+      <span role="status">{generating ? "正在生成图解" : state?.error ? "图解状态暂不可用。" : "图解未能生成。"}</span>
       {canRetry && <button type="button" disabled={retrying} onClick={() => { opener.current?.focus({preventScroll:true}); void retry(); }}>重试图解</button>}
       {state?.error && <button type="button" onClick={reload}>重新读取</button>}
-    </p>}<button ref={opener} className={styles.open} type="button" onClick={() => setFocus(true)}>⛶　专注阅读</button>
+    </div>}<button ref={opener} className={styles.open} type="button" onClick={() => setFocus(true)}>⛶　专注阅读</button>
     <MarkdownBody content={props.content} evidence={props.evidence}/>
     {focus && <FocusReader {...props} figures={figures} onExit={() => {setFocus(false);requestAnimationFrame(() => opener.current?.focus({preventScroll:true}));}}/>}</>;
 }

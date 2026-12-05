@@ -142,21 +142,20 @@ function FigureContent({ figure }: {
     else if (figure.kind === 'hierarchy') {
         const { nodes } = figure.data;
         const root = nodes.find(n => !n.parent)!;
-        const branch = (node: Item, path: string[]): ReactNode => {
+        const branch = (node: Item): ReactNode => {
             const children = nodes.filter(n => n.parent === node.id), open = !collapsed.has(node.id);
             return <li key={node.id}>
-        <div className={styles.treeRow}>{children.length > 0 && <button className={styles.expand} aria-expanded={open} aria-label={`${open ? '收起' : '展开'}${node.label}`} onClick={() => setCollapsed(old => {
+        <div className={styles.treeRow}>{children.length > 0 && <button type="button" className={styles.expand} aria-expanded={open} aria-label={`${open ? '收起' : '展开'}${node.label}`} onClick={() => setCollapsed(old => {
                         const next = new Set(old);
                         if (next.has(node.id))
                             next.delete(node.id);
                         else
                             next.add(node.id);
                         return next;
-                    })}>{open ? '−' : '+'}</button>}<button className={cx(styles.listButton, selected === node.id && styles.active)} aria-pressed={selected === node.id} onMouseEnter={() => setPreview(node.id)} onMouseLeave={() => setPreview(null)} onFocus={() => setPreview(node.id)} onBlur={() => setPreview(null)} onClick={e => activate(node.id, e.currentTarget)}>{node.label}</button>
-        {path.length > 0 && <span>{path.join(' / ')}</span>}
-        </div>{open && children.length > 0 && <ul>{children.map(c => branch(c, [...path, node.label]))}</ul>}</li>;
+                    })} />}<button type="button" className={styles.listButton} aria-pressed={selected === node.id} onMouseEnter={() => setPreview(node.id)} onMouseLeave={() => setPreview(null)} onFocus={() => setPreview(node.id)} onBlur={() => setPreview(null)} onClick={e => activate(node.id, e.currentTarget)}>{node.label}</button>
+        </div>{open && children.length > 0 && <ul>{children.map(branch)}</ul>}</li>;
         };
-        graphic = <ul className={styles.tree}>{branch(root, [])}</ul>;
+        graphic = <ul className={styles.tree}>{branch(root)}</ul>;
     }
     else if (figure.kind === 'chart') {
         const { series, mode, x_label, y_label, unit } = figure.data;
@@ -231,18 +230,17 @@ function FigureContent({ figure }: {
     {(figure.note || orbitFigure || figure.kind === 'space_scene' || figure.kind === 'timeline') && (
       <p className={styles.note}>
         {orbitFigure && '示意，非按比例。'}
-        {figure.kind === 'space_scene' && figure.data.layout !== 'orbit' && '结构示意，非按比例。'}
+        {figure.kind === 'space_scene' && figure.data.layout !== 'orbit' && <span className={styles.sceneScale}>结构示意，非按比例。</span>}
         {figure.kind === 'timeline' && (figure.data.scale === 'calendar' ? '按实际时间间隔排列。' : '按事件顺序排列，间隔不表示时间。')}
-        {figure.note && ` ${figure.note}`}
+        {figure.note && <span> {figure.note}</span>}
       </p>
     )}
     {figure.kind === 'chart' && !engine && <ul className={styles.legend} aria-label="数据系列">
         {figure.data.series.map((series, index) => <li key={series.id} className={tone(index)}>{series.label}</li>)}
     </ul>}
-    {figure.kind === 'hierarchy' && engine && <details open={items.length <= 8 || undefined}><summary>查看层级结构</summary>{nativeGraphic}</details>}
-    {figure.kind === 'chart' ? <details><summary>查看数据表</summary><div className={styles.tableWrap}>
-        <table className={styles.table}>
-          <caption>数据表</caption>
+    {figure.kind === 'hierarchy' && engine && <details className={styles.disclosure}><summary>查看层级结构</summary>{nativeGraphic}</details>}
+    {figure.kind === 'chart' ? <details className={styles.disclosure}><summary>查看数据表</summary><div className={styles.tableWrap}>
+        <table className={styles.table} aria-label="数据表">
           <thead>
             <tr>
               <th>系列</th>
@@ -255,21 +253,23 @@ function FigureContent({ figure }: {
           <tbody>{figure.data.series.flatMap(s => s.points.map(p => <tr key={p.id}>
             <th scope="row">{s.label}</th>
             <td>
-              <button className={cx(styles.listButton, selected === p.id && styles.active)} aria-pressed={selected === p.id} onMouseEnter={() => setPreview(p.id)} onMouseLeave={() => setPreview(null)} onFocus={() => setPreview(p.id)} onBlur={() => setPreview(null)} onClick={e => activate(p.id, e.currentTarget)}>{p.label}
+              <button type="button" className={styles.listButton} aria-pressed={selected === p.id} onMouseEnter={() => setPreview(p.id)} onMouseLeave={() => setPreview(null)} onFocus={() => setPreview(p.id)} onBlur={() => setPreview(null)} onClick={e => activate(p.id, e.currentTarget)}>{p.label}
                 {p.x != null ? ` (${p.x})` : ''}</button>
             </td>
             <td>{p.y === null ? '缺失' : p.y}</td>
             <td>{p.low != null && p.high != null ? `${p.low} – ${p.high}` : '—'}</td>
           </tr>))}</tbody>
         </table>
-      </div></details> : figure.kind === 'hierarchy' ? null : <details open={items.length <= 8 || undefined}><summary>查看图中对象</summary><ul className={styles.list} aria-label="图中对象">{items.map((it, i) => <li key={it.id} className={styles.listItem}>
-        <button className={cx(styles.listButton, tone(i, it.tone), selected === it.id && styles.active)} aria-pressed={selected === it.id} onMouseEnter={() => setPreview(it.id)} onMouseLeave={() => setPreview(null)} onFocus={() => setPreview(it.id)} onBlur={() => setPreview(null)} onClick={e => activate(it.id, e.currentTarget)}>{it.label}</button>
+      </div></details> : figure.kind === 'hierarchy' ? null : <details className={styles.disclosure} open={!engine || undefined}><summary>查看图中对象</summary><ul className={styles.list} aria-label="图中对象">{items.map((it, i) => <li key={it.id} className={styles.listItem}>
+        <button type="button" className={cx(styles.listButton, tone(i, it.tone))} aria-pressed={selected === it.id} onMouseEnter={() => setPreview(it.id)} onMouseLeave={() => setPreview(null)} onFocus={() => setPreview(it.id)} onBlur={() => setPreview(null)} onClick={e => activate(it.id, e.currentTarget)}>{it.label}</button>
       </li>)}</ul></details>}
-    {current && <div className={styles.detail} aria-live="polite">
-      <strong className={styles.detailTitle}>{current.label}</strong>
-      {current.description && <p>{current.description}</p>}
-      {current.detail && <p>{current.detail}</p>}
-      {selected && <button type="button" className={styles.close} onClick={close}>关闭详情</button>}
+    {current && <div className={styles.detail} data-pinned={selected != null}>
+      <div className={styles.detailText} aria-live="polite">
+        <strong className={styles.detailTitle}>{current.label}</strong>
+        {current.description && <p>{current.description}</p>}
+        {current.detail && <p>{current.detail}</p>}
+      </div>
+      {selected && <button type="button" className={styles.close} aria-label="关闭详情" title="关闭详情" onClick={close} />}
     </div>}
   </figure>;
 }

@@ -1,4 +1,6 @@
 .figure {
+  --control-hover: color-mix(in oklab, var(--ink) 7%, var(--paper));
+  --control-selected: color-mix(in oklab, var(--accent) 13%, var(--paper));
   color: var(--ink);
   color-scheme: dark;
   container: plate / inline-size;
@@ -48,6 +50,7 @@
   min-inline-size: 0;
   overflow: auto;
   border: 1px solid color-mix(in oklab, var(--grid) 80%, var(--paper));
+  border-radius: .65rem;
   background: var(--paper);
 }
 
@@ -182,19 +185,34 @@
 .planetHighlight { fill: #fff; opacity: .42; pointer-events: none; }
 
 .note {
-  padding-block: .44rem;
+  padding: .44rem .14rem 0;
   font-size: .78rem;
 }
 
+.figure:has([data-space-observation]) :is(.sceneScale, .note:has(> .sceneScale:only-child)) {
+  display: none;
+}
+
 .detail {
-  position: relative;
   display: grid;
-  gap: .15rem;
-  margin: .75rem 0 .3rem;
-  padding: .48rem 6rem .48rem .82rem;
-  border-inline-start: 2px solid var(--accent);
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: .65rem;
+  margin: .6rem 0 .2rem;
+  padding: .52rem .55rem .55rem .8rem;
+  border: 1px solid var(--grid);
+  border-radius: .55rem;
   background: color-mix(in oklab, var(--accent) 5%, var(--paper));
   overflow-wrap: anywhere;
+}
+
+.detail[data-pinned="true"] {
+  border-inline-start-color: var(--accent);
+}
+
+.detailText {
+  display: grid;
+  gap: .16rem;
 }
 
 .detailTitle {
@@ -204,10 +222,6 @@
 .figure .detail p {
   margin: 0;
   color: var(--muted);
-}
-
-.figure .detail:has(.close) {
-  min-block-size: 2.9rem;
 }
 
 .list,
@@ -243,58 +257,112 @@
   content: "";
 }
 
-.figure :is(.listButton, .close, .expand) {
-  appearance: none;
-  min-block-size: 1.95rem;
+.figure :is(.listButton, .close, .expand, .disclosure > summary) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 1.75rem;
+  min-inline-size: 1.75rem;
   max-inline-size: 100%;
-  padding: .1rem .12rem;
-  border: 0;
-  border-block-end: 1px solid transparent;
-  border-radius: 0;
+  padding: .12rem .42rem;
+  border: 1px solid transparent;
+  border-radius: .35rem;
   background: transparent;
-  color: var(--mark, var(--accent));
-  font: inherit;
-  font-weight: 600;
+  color: var(--muted);
+  font: 500 .8rem/1.45 "Segoe UI", "Microsoft YaHei", sans-serif;
   cursor: pointer;
 }
 
-.figure :is(.listButton, .close, .expand):hover,
-.figure .listButton[aria-pressed="true"],
-.figure .listButton.active {
-  border-block-end-color: currentColor;
+.figure :is(.listButton, .close, .expand, .disclosure > summary):hover {
+  background: var(--control-hover);
+  color: var(--ink);
 }
 
-.figure :is(.listButton, .close, .expand):focus-visible,
-.figure :is(summary, .tableWrap):focus-visible {
+.figure .listButton {
+  gap: .42rem;
+  justify-content: start;
+  text-align: start;
+}
+
+.list .listButton::before {
+  flex: none;
+  inline-size: .36rem;
+  block-size: .36rem;
+  border-radius: 50%;
+  background: var(--mark, var(--accent));
+  content: "";
+}
+
+.figure .listButton[aria-pressed="true"] {
+  color: var(--ink);
+  border-color: color-mix(in oklab, var(--accent) 50%, var(--grid));
+  background: var(--control-selected);
+}
+
+.figure :is(.listButton, .close, .expand, .disclosure > summary, .tableWrap):focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 3px;
+  outline-offset: 2px;
 }
 
 .figure .close {
+  position: relative;
+  padding: 0;
+}
+
+.close::before,
+.close::after {
   position: absolute;
-  inset-inline-end: .7rem;
-  inset-block-start: .36rem;
-  font-size: .8rem;
+  inline-size: .65rem;
+  border-block-start: 1.5px solid currentColor;
+  transform: rotate(45deg);
+  content: "";
 }
 
-.figure details {
-  margin-block-start: .65rem;
-  border-block-start: 1px solid var(--grid);
+.close::after {
+  transform: rotate(-45deg);
 }
 
-.figure summary {
-  inline-size: fit-content;
-  min-block-size: 1.75rem;
-  padding-block-start: .38rem;
-  color: var(--accent);
-  cursor: pointer;
-  font-size: .8rem;
-  font-weight: 600;
+.disclosure {
+  margin-block-start: .35rem;
+}
+
+.disclosure > summary {
+  gap: .58rem;
+  list-style: none;
+}
+
+.disclosure > summary::-webkit-details-marker { display: none; }
+
+.disclosure > summary::before,
+.expand::before {
+  flex: none;
+  inline-size: .37rem;
+  block-size: .37rem;
+  border-inline-end: 1.5px solid currentColor;
+  border-block-end: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  content: "";
+}
+
+.disclosure[open] > summary::before,
+.expand[aria-expanded="true"]::before {
+  transform: translateY(-.09rem) rotate(45deg);
+}
+
+.disclosure > .list {
+  gap: .15rem .35rem;
+  margin: .2rem 0 0;
+  padding: .28rem .36rem;
+  border: 1px solid var(--grid);
+  border-radius: .5rem;
+  background: var(--paper);
 }
 
 .tableWrap {
   display: block;
-  margin: .55rem 0 0;
+  margin: .28rem 0 0;
+  border: 1px solid var(--grid);
+  border-radius: .5rem;
   overflow: auto;
   max-block-size: min(19rem, 55dvh);
   background: var(--paper);
@@ -308,12 +376,6 @@
   color: var(--ink);
   font-size: .84rem;
   font-variant-numeric: tabular-nums;
-}
-
-.figure .table caption {
-  padding: .52rem .65rem;
-  color: var(--muted);
-  text-align: start;
 }
 
 .figure .table :is(th, td) {
@@ -355,10 +417,7 @@
   gap: .35rem;
 }
 
-.figure .expand {
-  min-inline-size: 1.55rem;
-  color: var(--accent);
-}
+.figure .expand { padding: 0; }
 
 @media (prefers-reduced-motion: reduce) {
   .illustrationFocus,
