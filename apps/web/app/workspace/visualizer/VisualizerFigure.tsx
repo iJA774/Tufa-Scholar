@@ -1,11 +1,12 @@
 'use client';
 import { Component, useCallback, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import type { Edge, Figure, Item, Point } from './types';
+import type { Edge, Figure, Item, Point, SpaceStructureFigure } from './types';
 import styles from './Visualizer.module.css';
 import InfographicIllustration from './InfographicIllustration';
 import ChartIllustration from './ChartIllustration';
 import GraphIllustration from './GraphIllustration';
 import OrbitIllustration from './OrbitIllustration';
+import SpaceSceneIllustration from './SpaceSceneIllustration';
 import { getIllustrationVariables } from './illustrationStyle';
 type Selectable = Item & {
     description?: string;
@@ -28,7 +29,8 @@ function FigureContent({ figure }: {
     const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
     const trigger = useRef<HTMLElement | SVGElement | null>(null);
     const marker = useId().replace(/:/g, '');
-    const items: Selectable[] = figure.kind === 'orbit' ? [figure.data.center, ...figure.data.objects] : figure.kind === 'timeline' ? figure.data.events.map(event => ({ ...event, description: `${event.start ?? '日期未知'}${event.end ? ` – ${event.end}` : ''}${event.group ? ` · ${event.group}` : ''}` })) : figure.kind === 'network' || figure.kind === 'flow' ? [...figure.data.nodes, ...figure.data.edges.map(e => ({ ...e, description: `${nodesLabel(figure.data.nodes, e.source)} ${figure.kind === 'flow' || e.directed ? '→' : '—'} ${nodesLabel(figure.data.nodes, e.target)}${e.back ? '（返回）' : ''}` }))] : figure.kind === 'hierarchy' ? figure.data.nodes : figure.data.series.flatMap(s => s.points.map(p => ({ ...p, description: `${s.label}：${p.y === null ? '缺失' : `${p.y}${figure.data.unit ? ` ${figure.data.unit}` : ''}`}${p.low != null && p.high != null ? `（${p.low}–${p.high}）` : ''}` })));
+    const orbitFigure: Extract<Figure, { kind: 'orbit' }> | null = figure.kind === 'orbit' ? figure : figure.kind === 'space_scene' && figure.data.layout === 'orbit' ? { ...figure, kind: 'orbit', data: figure.data } : null;
+    const items: Selectable[] = orbitFigure ? [orbitFigure.data.center, ...orbitFigure.data.objects] : figure.kind === 'space_scene' && figure.data.layout !== 'orbit' ? figure.data.features : figure.kind === 'timeline' ? figure.data.events.map(event => ({ ...event, description: `${event.start ?? '日期未知'}${event.end ? ` – ${event.end}` : ''}${event.group ? ` · ${event.group}` : ''}` })) : figure.kind === 'network' || figure.kind === 'flow' ? [...figure.data.nodes, ...figure.data.edges.map(e => ({ ...e, description: `${nodesLabel(figure.data.nodes, e.source)} ${figure.kind === 'flow' || e.directed ? '→' : '—'} ${nodesLabel(figure.data.nodes, e.target)}${e.back ? '（返回）' : ''}` }))] : figure.kind === 'hierarchy' ? figure.data.nodes : figure.kind === 'chart' ? figure.data.series.flatMap(s => s.points.map(p => ({ ...p, description: `${s.label}：${p.y === null ? '缺失' : `${p.y}${figure.data.unit ? ` ${figure.data.unit}` : ''}`}${p.low != null && p.high != null ? `（${p.low}–${p.high}）` : ''}` }))) : [];
     const current = items.find(i => i.id === (preview ?? selected));
     const activate = useCallback((id: string, target: HTMLElement | SVGElement) => { trigger.current = target; setSelected(s => s === id ? null : id); }, []);
     const failEngine = useCallback(() => setEngineFailed(true), []);
@@ -48,11 +50,11 @@ function FigureContent({ figure }: {
             }
         }
     });
-    const close = () => { setSelected(null); setPreview(null); trigger.current?.focus(); };
+    const close = () => { trigger.current?.focus(); setSelected(null); setPreview(null); };
     let graphic: ReactNode = null;
     let height = 400;
-    if (figure.kind === 'orbit') {
-        const { center, rings, objects } = figure.data;
+    if (orbitFigure) {
+        const { center, rings, objects } = orbitFigure.data;
         const sizes = rings.map((_, i) => 55 + i * (135 / Math.max(1, rings.length - 1)));
         graphic = <>{rings.map((r, i) => <ellipse key={r.id} className={styles.orbitRing} cx="400" cy="200" rx={sizes[i] * 1.65} ry={sizes[i]}/>)}<g {...props(center, 0)}>
       <circle className={styles.orbitCenter} cx="400" cy="200" r="25"/>
@@ -156,7 +158,7 @@ function FigureContent({ figure }: {
         };
         graphic = <ul className={styles.tree}>{branch(root, [])}</ul>;
     }
-    else {
+    else if (figure.kind === 'chart') {
         const { series, mode, x_label, y_label, unit } = figure.data;
         const points = series.flatMap(s => s.points);
         const values = points.flatMap(p => p.y === null ? [] : [p.y, ...(p.low != null ? [p.low] : []), ...(p.high != null ? [p.high] : [])]);
@@ -191,7 +193,7 @@ function FigureContent({ figure }: {
               </g>}</g>;
                 })}</g>)}</>;
     }
-    const nativeGraphic = figure.kind === 'hierarchy' ? graphic : <svg className={styles.svg} viewBox={`0 0 800 ${height}`} aria-label={figure.title}>{graphic}</svg>;
+    const nativeGraphic = figure.kind === 'space_scene' && figure.data.layout !== 'orbit' ? null : figure.kind === 'hierarchy' ? graphic : <svg className={styles.svg} viewBox={`0 0 800 ${height}`} aria-label={figure.title}>{graphic}</svg>;
     const rendererProps = { figure, selected, preview, onPreview: setPreview, onActivate: activate, onFailure: failEngine };
     const linearFlow = figure.kind === 'flow' && (() => {
         const { nodes, edges } = figure.data;
@@ -206,7 +208,8 @@ function FigureContent({ figure }: {
     const shallowHierarchy = figure.kind === 'hierarchy' && figure.data.nodes.every(node => !node.parent || !figure.data.nodes.find(parent => parent.id === node.parent)?.parent);
     let engine: ReactNode = null;
     if (!engineFailed) {
-        if (figure.kind === 'orbit') engine = <OrbitIllustration {...rendererProps} figure={figure}/>;
+        if (orbitFigure) engine = <OrbitIllustration {...rendererProps} figure={orbitFigure}/>;
+        else if (figure.kind === 'space_scene' && figure.data.layout !== 'orbit') engine = <SpaceSceneIllustration {...rendererProps} figure={figure as SpaceStructureFigure}/>;
         else if (figure.kind === 'chart' || (figure.kind === 'timeline' && figure.data.scale === 'calendar' && figure.data.events.some(event => event.start))) engine = <ChartIllustration {...rendererProps} figure={figure}/>;
         else if (figure.kind === 'network' || (figure.kind === 'flow' && !linearFlow)) engine = <GraphIllustration {...rendererProps} figure={figure}/>;
         else if ((figure.kind === 'timeline' && figure.data.scale === 'sequence') || figure.kind === 'flow' || (figure.kind === 'hierarchy' && shallowHierarchy)) engine = <InfographicIllustration {...rendererProps} figure={figure}/>;
@@ -225,9 +228,10 @@ function FigureContent({ figure }: {
     <div className={styles.canvas}>
       <EngineBoundary key={figure.id} fallback={nativeGraphic} onFailure={failEngine}>{engine || nativeGraphic}</EngineBoundary>
     </div>
-    {(figure.note || figure.kind === 'orbit' || figure.kind === 'timeline') && (
+    {(figure.note || orbitFigure || figure.kind === 'space_scene' || figure.kind === 'timeline') && (
       <p className={styles.note}>
-        {figure.kind === 'orbit' && '示意，非按比例。'}
+        {orbitFigure && '示意，非按比例。'}
+        {figure.kind === 'space_scene' && figure.data.layout !== 'orbit' && '结构示意，非按比例。'}
         {figure.kind === 'timeline' && (figure.data.scale === 'calendar' ? '按实际时间间隔排列。' : '按事件顺序排列，间隔不表示时间。')}
         {figure.note && ` ${figure.note}`}
       </p>

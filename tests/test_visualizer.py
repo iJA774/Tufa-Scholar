@@ -1,4 +1,5 @@
 import os
+import copy
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -13,6 +14,50 @@ from apps.api.main import report_visualization, retry_report_visualization
 
 
 class VisualizerTests(unittest.TestCase):
+    def test_space_scene_layouts_and_legacy_orbit(self):
+        from src.agents.visualizer import validate_figure
+
+        orbit = {'center': {'id': 'star', 'label': 'TRAPPIST-1'},
+                 'rings': [{'id': 'b'}], 'objects': [{'id': 'planet', 'label': 'b', 'ring': 'b'}]}
+        scenes = [
+            ('orbit', orbit),
+            ('space_scene', {'layout': 'orbit', **orbit}),
+            ('space_scene', {'layout': 'galaxy', 'target': 'M51', 'morphology': 'spiral',
+                             'features': [{'id': 'arm', 'label': 'Arm', 'role': 'spiral_arm', 'placement': 'left'}]}),
+            ('space_scene', {'layout': 'nebula', 'target': 'Cas A', 'morphology': 'shell',
+                             'features': [{'id': 'shell', 'label': 'Shell', 'role': 'shell'}]}),
+        ]
+        for kind, data in scenes:
+            figure = {'id': 'scene', 'kind': kind, 'title': 'Scene', 'summary': 'Structure', 'data': data}
+            with self.subTest(kind=kind, data=data):
+                self.assertEqual(validate_figure(figure, set()), figure)
+
+    def test_space_scene_rejects_invalid_structure_and_unsafe_content(self):
+        from src.agents.visualizer import validate_figure
+
+        figure = {'id': 'scene', 'kind': 'space_scene', 'title': 'Scene', 'summary': 'Structure',
+                  'data': {'layout': 'galaxy', 'target': 'M51', 'morphology': 'spiral',
+                           'features': [{'id': 'arm', 'label': 'Arm', 'role': 'spiral_arm'}]}}
+        mutations = [
+            lambda d: d.update(layout='unknown'),
+            lambda d: d.update(target=' '),
+            lambda d: d.update(target='https://example.org/image'),
+            lambda d: d.update(morphology='shell'),
+            lambda d: d.update(features=[]),
+            lambda d: d.update(features=[{'id': str(i), 'label': 'A', 'role': 'core'} for i in range(13)]),
+            lambda d: d['features'].append(copy.deepcopy(d['features'][0])),
+            lambda d: d['features'][0].update(role='cloud'),
+            lambda d: d['features'][0].pop('role'),
+            lambda d: d['features'][0].update(placement='north'),
+            lambda d: d['features'][0].update(x=0.5),
+            lambda d: d.update(image='example'),
+        ]
+        for mutate in mutations:
+            invalid = copy.deepcopy(figure)
+            mutate(invalid['data'])
+            with self.subTest(data=invalid['data']), self.assertRaises(ValueError):
+                validate_figure(invalid, set())
+
     def test_version_type_is_strict(self):
         for version in ('1', True, 1.0):
             with self.subTest(version=version), self.assertRaises(ValidationError):

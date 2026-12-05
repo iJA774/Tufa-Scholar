@@ -119,6 +119,7 @@ def validate_figure(f, anchors):
     k = f['kind']
     validators = {
         'orbit': _validate_orbit,
+        'space_scene': _validate_space_scene,
         'timeline': _validate_timeline,
         'hierarchy': _validate_hierarchy,
         'chart': _validate_chart,
@@ -131,8 +132,8 @@ def validate_figure(f, anchors):
         raise ValueError('kind')
     return f
 
-def _validate_orbit(d):
-    _check(d, ('center', 'rings', 'objects'))
+def _validate_orbit(d, space_scene=False):
+    _check(d, ('center', 'rings', 'objects', 'layout') if space_scene else ('center', 'rings', 'objects'))
     _item(d['center'])
     _array(d['rings'], 12)
     _array(d['objects'])
@@ -153,6 +154,38 @@ def _validate_orbit(d):
         if 'appearance' in item and item['appearance'] not in ('rocky', 'gas', 'ice', 'ringed'):
             raise ValueError('appearance')
     _unique([d['center'], *d['objects']])
+
+def _validate_space_scene(d):
+    if not isinstance(d, dict):
+        raise ValueError('fields')
+    layout = d.get('layout')
+    if layout == 'orbit':
+        _validate_orbit(d, space_scene=True)
+        return
+    choices = {
+        'galaxy': (('spiral', 'barred_spiral', 'elliptical', 'irregular'),
+                   ('core', 'disk', 'bar', 'spiral_arm', 'dust_lane', 'halo', 'star_forming_region', 'companion')),
+        'nebula': (('diffuse', 'shell', 'bipolar', 'filamentary'),
+                   ('cloud', 'cavity', 'shell', 'lobe', 'filament', 'ionization_front', 'star')),
+    }
+    if layout not in ('galaxy', 'nebula'):
+        raise ValueError('layout')
+    _check(d, ('layout', 'target', 'morphology', 'features'))
+    _text(d['target'], 100)
+    morphologies, roles = choices[layout]
+    if d['morphology'] not in morphologies:
+        raise ValueError('morphology')
+    _array(d['features'], 12)
+    for item in d['features']:
+        _item(item, ('role', 'placement'))
+        if item.get('role') not in roles:
+            raise ValueError('role')
+        if 'placement' in item and item['placement'] not in (
+            'center', 'top', 'top_right', 'right', 'bottom_right', 'bottom',
+            'bottom_left', 'left', 'top_left',
+        ):
+            raise ValueError('placement')
+    _unique(d['features'])
 
 def _validate_timeline(d):
     _check(d, ('scale', 'events'))
