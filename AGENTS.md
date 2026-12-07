@@ -11,6 +11,7 @@
 
 ## 全局约束
 
+- 项目仅适配桌面端，不适配移动端。
 - 保持单机单用户、SQLite 和单 worker；API 与前端默认只监听回环地址。没有明确需求时，不引入鉴权令牌、租约、分布式组件或多后端抽象。
 - Python 依赖由根 `pyproject.toml`/`uv.lock` 管理，前端依赖由根 pnpm workspace/lockfile 管理；不创建重复环境。
 - API 与 worker 共用 `TUFA_DATA_DIR`。保护用户数据库、原文、报告和本机配置；测试使用独立数据目录，不把用户材料、密钥或本机配置提交到 Git。

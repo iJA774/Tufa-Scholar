@@ -73,6 +73,33 @@ class BenchmarkTests(unittest.TestCase):
         repository.finish_chat_task(attempt["research_id"], report, evidence)
         db.finish(attempt["id"])
 
+    def test_benchmark_worker_does_not_generate_workspace_figures(self):
+        from apps.worker.__main__ import run_once
+
+        self.create(ids=[1])
+        item = db.dispatch()
+        self.assertIsNotNone(item)
+        task_id = db.get_attempt(item[0])["research_id"]
+
+        def agent(research, *, on_stage, on_event, **kwargs):
+            self.assertNotIn("on_report_snapshot", kwargs)
+            self.assertNotIn("on_detail", kwargs)
+            on_stage("reporter")
+            on_event("node.completed", {"node": "reporter"})
+            return "# Benchmark report", []
+
+        with (patch("src.agents.literature.run", side_effect=agent) as run,
+              patch("src.agents.visualizer.generate") as draw):
+            self.assertTrue(run_once(benchmark_task_id=task_id))
+        run.assert_called_once()
+        draw.assert_not_called()
+        task = repository.get_task(task_id)
+        self.assertEqual(task["status"], "succeeded")
+        report_id = task["result"]["report_id"]
+        self.assertEqual(repository.get_report(report_id)["content"], "# Benchmark report")
+        self.assertIsNone(repository.get_report_snapshot(report_id))
+        self.assertEqual(repository.get_visualization(report_id)["status"], "unavailable")
+
     def test_dataset_schema_provenance_selection(self):
         self.load()
         info = self.client.get("/benchmark").json()["dataset"]

@@ -156,7 +156,7 @@ def main():
             initial_usage = reported_tokens(retry['id'])
             assert initial_usage > 0 and completed['conversation_total_tokens'] == initial_usage
             retry_stages = stages(retry['id'])
-            assert retry_stages[-1:] == ['reporter'], retry_stages
+            assert retry_stages[-2:] == ['reporter', 'visualizer'], retry_stages
             assert retry_stages[:2] == ['dispatcher', 'planner'] and 'background_investigator' not in retry_stages, retry_stages
             activity = client.get(f"/runs/{retry['id']}/events")
             activity.raise_for_status()
@@ -166,8 +166,7 @@ def main():
                             if f'run_id={retry["id"]} ' in line and 'model_call completed ' in line]
             started_events = [line for line in worker_log.splitlines()
                               if f'run_id={retry["id"]} ' in line and 'model_call started ' in line]
-            retry_model_requests = [item for item in fixture.model_requests
-                                    if json.loads(item['messages'][1]['content']).get('question') == 'accuracy']
+            retry_model_requests = fixture.model_requests[model_requests_before_retry:]
             assert len(usage_events) == len(retry_model_requests), (len(usage_events), len(retry_model_requests))
             assert all('prompt_id=' in line and 'attempt=1' in line and 'prompt_tokens=' in line
                        and 'completion_tokens=' in line and 'total_tokens=' in line
@@ -177,8 +176,7 @@ def main():
                        for line in started_events), started_events
             retry_roles = [
                 line.split('运行节点标识：', 1)[1].splitlines()[0].strip()
-                for item in fixture.model_requests
-                if json.loads(item['messages'][1]['content']).get('question') == 'accuracy'
+                for item in retry_model_requests
                 for line in item['messages'][0]['content'].splitlines()
                 if '运行节点标识：' in line
             ]
@@ -239,7 +237,7 @@ def main():
             assert empty_task['result']['evidence'] == []
             assert '没有可核查证据' in empty_task['result']['content'] or '证据不足' in empty_task['result']['content']
             assert empty_task['stage'] == 'completed'
-            assert stages(empty['run_id'])[-1:] == ['reporter'], stages(empty['run_id'])
+            assert stages(empty['run_id'])[-2:] == ['reporter', 'visualizer'], stages(empty['run_id'])
 
             messages = call('GET', f"/conversations/{pending['conversation_id']}/messages")
             assert len(messages) == 2

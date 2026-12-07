@@ -323,7 +323,7 @@ def reference(evidence, *, markdown=False, include_title=True):
     return ' · '.join(part for part in (source_title, *metadata, suffix) if part) if markdown else f"{source_title} · {suffix}"
 
 
-def numbered_references(content, evidence, *, legacy=False):
+def numbered_references(content, evidence, *, legacy=False, citation_numbers=None):
     """Render validated markers (or exact historical references) by source."""
     if legacy and '〔' not in content:
         return content
@@ -357,6 +357,8 @@ def numbered_references(content, evidence, *, legacy=False):
         if key not in groups:
             groups[key] = (len(groups) + 1, [])
         number, group = groups[key]
+        if citation_numbers is not None:
+            citation_numbers[item['id']] = number
         if item not in group:
             group.append(item)
         return r'\[' + str(number) + r'\]'

@@ -22,7 +22,20 @@ from src.integrations.model import ModelServiceError, StructuredOutputError, tra
 def run_once(benchmark_task_id=None):
     task = repository.claim_task(benchmark_task_id)
     if task is None:
-        return False
+        if benchmark_task_id is not None:
+            return False
+        retry = repository.claim_visualization()
+        if retry is None:
+            return False
+        from src.agents.visualizer import generate
+        try:
+            with track_token_usage(lambda total: repository.add_visualization_tokens(retry['report_id'], total)):
+                result = generate(retry['content'], retry)
+        except Exception as exc:
+            logging.getLogger('tufa.worker').warning('visualizer_retry_failed type=%s', type(exc).__name__)
+            result = {'version': 1, 'status': 'failed', 'figures': []}
+        repository.finish_visualization(retry['report_id'], retry['attempt'], result)
+        return True
     log = logging.getLogger('tufa.worker')
     started = time.monotonic()
     log.info('task_start run_id=%s project_id=%s source=%s collection_id=%s', task['id'], task['project_id'], task['source'], task.get('collection_id'))
@@ -34,7 +47,12 @@ def run_once(benchmark_task_id=None):
                 'query', 'project_id', 'source', 'paper_ids', 'model_name', 'reasoning_effort', 'research_mode',
                 'report_format', 'research_depth', 'prefer_primary_evidence', 'relevance_filter', 'network_search', 'local_literature'
             )}
+            reporter_completed = False
+
             def on_event(kind, data):
+                nonlocal reporter_completed
+                if kind == 'node.completed' and data.get('node') == 'reporter':
+                    reporter_completed = True
                 if benchmark_task_id is not None:
                     data = {**data, 'timestamp': time.time()}
                 repository.record_research_event(task['id'], kind, data)
@@ -76,15 +94,26 @@ def run_once(benchmark_task_id=None):
                     content, evidence = run(research, **kwargs)
                     snapshot = snapshot_box[0] if snapshot_box else None
                     report_model = snapshot['model'] if snapshot else None
-            if benchmark_task_id is None and 'reporter' in stages:
-                if report_model:
-                    label = {'academic': '学术综述', 'exploratory': '探索发现', 'brief': '决策简报', 'explainer': '通俗解读'}[task['report_format']]
-                    safe_model = html.escape(re.sub(r'[\r\n]+', ' ', report_model))
-                    safe_model = re.sub(r'([\\`*_\[\]<>])', r'\\\1', safe_model)
-                    content = f'**回答风格：** {label}  \n**报告模型：** {safe_model}\n\n' + content
-                else:
-                    content = '**报告状态：** 终稿未生成，以下为降级内容。\n\n' + content
-            repository.finish_chat_task(task['id'], content, evidence, snapshot=snapshot if not task.get('report_source_id') else None, report_model=report_model)
+                if benchmark_task_id is None and 'reporter' in stages:
+                    if report_model:
+                        label = {'academic': '学术综述', 'exploratory': '探索发现', 'brief': '决策简报', 'explainer': '通俗解读'}[task['report_format']]
+                        safe_model = html.escape(re.sub(r'[\r\n]+', ' ', report_model))
+                        safe_model = re.sub(r'([\\`*_\[\]<>])', r'\\\1', safe_model)
+                        content = f'**回答风格：** {label}  \n**报告模型：** {safe_model}\n\n' + content
+                    else:
+                        content = '**报告状态：** 终稿未生成，以下为降级内容。\n\n' + content
+                visualization = None
+                if benchmark_task_id is None and not task.get('report_source_id') and reporter_completed:
+                    repository.update_stage(run_id, 'visualizer')
+                    repository.record_research_event(run_id, 'node.started', {'node': 'visualizer'})
+                    try:
+                        from src.agents.visualizer import generate
+                        visualization = generate(content, research)
+                    except Exception as exc:
+                        log.warning('visualizer_failed run_id=%s type=%s', run_id, type(exc).__name__)
+                        visualization = {'version': 1, 'status': 'failed', 'figures': []}
+                    repository.record_research_event(run_id, 'node.completed', {'node': 'visualizer'})
+            repository.finish_chat_task(task['id'], content, evidence, visualization=visualization, snapshot=snapshot if not task.get('report_source_id') else None, report_model=report_model)
         else:
             result = ToolRegistry().invoke('search_papers', {'query': task['query']}, context=ToolContext(task['project_id'], task['source']))
             repository.finish_task(task["id"], result)

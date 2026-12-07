@@ -82,6 +82,7 @@ def initialize_storage() -> dict:
         connection.execute("CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY, conversation_id INTEGER NOT NULL REFERENCES conversations(id), role TEXT NOT NULL, content TEXT NOT NULL, run_id INTEGER REFERENCES tasks(id), metadata TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)")
         connection.execute("CREATE TABLE IF NOT EXISTS reports (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES projects(id), conversation_id INTEGER NOT NULL REFERENCES conversations(id), run_id INTEGER NOT NULL REFERENCES tasks(id), content TEXT NOT NULL, evidence TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)")
         connection.execute("CREATE TABLE IF NOT EXISTS reporter_snapshots (report_id INTEGER PRIMARY KEY REFERENCES reports(id) ON DELETE CASCADE, snapshot TEXT NOT NULL)")
+        connection.execute("CREATE TABLE IF NOT EXISTS report_visualizations (report_id INTEGER PRIMARY KEY REFERENCES reports(id) ON DELETE CASCADE, status TEXT NOT NULL, figures TEXT NOT NULL DEFAULT '[]', attempt INTEGER NOT NULL DEFAULT 0)")
         connection.execute('''CREATE TABLE IF NOT EXISTS research_events (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             run_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,

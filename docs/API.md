@@ -34,6 +34,10 @@
 | `GET /runs/{run_id}/events?after=0` | 订阅研究事件，按事件 ID 续读 |
 | `GET /conversations/{conversation_id}/messages` | 查询对话消息和证据 |
 | `GET /reports/{report_id}/markdown`、`GET /reports/{report_id}/evidence.csv` | 下载报告或证据表 |
+| `GET /reports/{report_id}/visualization` | 读取已交付报告的图解状态和已校验图块 |
+| `POST /reports/{report_id}/visualization/retry` | 将失败或中断的图解重新入队，重复请求返回已有排队或运行状态 |
+
+图解读取与重试返回 `version`、`status` 和 `figures`。状态为 `unavailable`、`empty`、`ready`、`failed`、`pending`、`running` 或 `interrupted`，其中 `ready` 返回图块列表。报告不存在时返回 404。历史报告、直接答复、已出图和正常无图的报告使用重试入口时返回 409。首次生成过程通过原研究任务的 `visualizer` 阶段和活动查看，报告 ID 在发布后可用。
 
 ## 提交研究问题
 

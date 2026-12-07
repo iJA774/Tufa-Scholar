@@ -128,7 +128,7 @@ def main():
             assert deep_roles and deep_roles[0] == 'background_investigator', deep_roles
             assert 'dispatcher' not in deep_roles, deep_roles
             deep_stages = stages(deep['run_id'])
-            assert 'background_investigator' in deep_stages and deep_stages[-1:] == ['reporter'], deep_stages
+            assert 'background_investigator' in deep_stages and deep_stages[-2:] == ['reporter', 'visualizer'], deep_stages
             assert len(fixture.search_requests) > searches_before_deep, fixture.search_requests[searches_before_deep:]
 
             question = call('POST', f'/projects/{project}/questions', json={
@@ -138,7 +138,7 @@ def main():
             assert task['status'] == 'succeeded', task
             result = task['result']
             assert task['stage'] == 'completed'
-            assert stages(question['run_id'])[-1:] == ['reporter'], stages(question['run_id'])
+            assert stages(question['run_id'])[-2:] == ['reporter', 'visualizer'], stages(question['run_id'])
             assert '92%' in result['content']
             evidence = result['evidence']
             assert len(evidence) == 1
@@ -262,12 +262,13 @@ def main():
             assert '上下文预算' not in cutoff_task['result']['content']
             assert fixture.search_requests[searches_before:] == ['accuracy']
             cutoff_payloads = [json.loads(request['messages'][1]['content'])
-                               for request in fixture.model_requests[requests_before:]]
+                               for request in fixture.model_requests[requests_before:]
+                               if '运行节点标识：visualizer' not in request['messages'][0]['content']]
             assert cutoff_payloads[-1]['research_stop_reason'] == 'decision_context_budget_exhausted'
             cutoff_phases = [payload.get('phase') for payload in cutoff_payloads]
             assert cutoff_phases == ['query', 'select', None, 'draft', None, None], cutoff_phases
             assert stages(cutoff_run).count('researcher') == 1
-            assert stages(cutoff_run)[-1:] == ['reporter']
+            assert stages(cutoff_run)[-2:] == ['reporter', 'visualizer']
             worker_log = (Path(temporary.name) / 'logs' / 'worker.log').read_text(encoding='utf-8')
             assert f'research_round_stopped run_id={cutoff_run} reason=decision_context_budget' in worker_log
 
@@ -382,7 +383,7 @@ def main():
                               if '运行节点标识：route' in request['messages'][0]['content']
                               and json.loads(request['messages'][1]['content']).get('question') == 'two-rounds accuracy']
             assert route_requests and route_requests[0]['tools'][0]['function']['name'] == 'select_research_route'
-            assert stages(two_round['run_id'])[-1:] == ['reporter']
+            assert stages(two_round['run_id'])[-2:] == ['reporter', 'visualizer']
 
             # A provider failure must still yield a completed, evidence-free report.
             before_failure_searches = len(fixture.search_requests)
@@ -393,7 +394,7 @@ def main():
             failed_task = wait(failed_question['run_id'])
             assert failed_task['status'] == 'succeeded', failed_task
             assert failed_task['stage'] == 'completed'
-            assert stages(failed_question['run_id'])[-1:] == ['reporter'], stages(failed_question['run_id'])
+            assert stages(failed_question['run_id'])[-2:] == ['reporter', 'visualizer'], stages(failed_question['run_id'])
             assert failed_task['result']['evidence'] == []
             assert '没有可核查证据' in failed_task['result']['content'] or '证据不足' in failed_task['result']['content']
             failure_searches = fixture.search_requests[before_failure_searches:]

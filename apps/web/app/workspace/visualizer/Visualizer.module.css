@@ -1,0 +1,433 @@
+.figure {
+  --control-hover: color-mix(in oklab, var(--ink) 7%, var(--paper));
+  --control-selected: color-mix(in oklab, var(--accent) 13%, var(--paper));
+  color: var(--ink);
+  color-scheme: dark;
+  container: plate / inline-size;
+  min-inline-size: 0;
+  margin: 1.9rem 0 2.8rem;
+  padding-block-end: 1.08rem;
+  border-block: 1px solid var(--grid);
+  font: .875rem/1.6 "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+
+.tone0 { --mark: var(--tone-0); }
+.tone1 { --mark: var(--tone-1); }
+.tone2 { --mark: var(--tone-2); }
+.tone3 { --mark: var(--tone-3); }
+.tone4 { --mark: var(--tone-4); }
+.tone5 { --mark: var(--tone-5); }
+
+.figure :is(.tone0, .tone1, .tone2, .tone3, .tone4, .tone5) {
+  color: var(--mark);
+}
+
+.header {
+  display: grid;
+  gap: .3rem;
+  padding: 1rem 0 .95rem;
+}
+
+.figure .title {
+  margin: 0;
+  color: var(--ink);
+  font: 600 clamp(1.25rem, .95rem + .9cqi, 1.65rem)/1.35 Georgia, "Songti SC", SimSun, serif;
+  text-wrap: balance;
+}
+
+.figure :is(.summary, .note) {
+  margin: 0;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+
+.summary {
+  max-inline-size: 68ch;
+}
+
+.canvas {
+  position: relative;
+  min-inline-size: 0;
+  overflow: auto;
+  border: 1px solid color-mix(in oklab, var(--grid) 80%, var(--paper));
+  border-radius: .65rem;
+  background: var(--paper);
+}
+
+.engineCanvas {
+  position: relative;
+  inline-size: 100%;
+  min-inline-size: 0;
+  color: var(--ink);
+}
+
+.engineCanvas > canvas {
+  display: block;
+}
+
+.engineCanvas[data-engine="infographic"] {
+  max-block-size: 31rem;
+  overflow: auto;
+}
+
+.engineCanvas[data-engine="infographic"] svg {
+  display: block;
+}
+
+.engineCanvas [data-visualizer-item] {
+  cursor: pointer;
+}
+
+.engineCanvas [data-visualizer-item]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.engineCanvas [data-visualizer-item][data-active="true"] {
+  filter: drop-shadow(0 0 3px color-mix(in oklab, var(--accent) 45%, transparent));
+}
+
+.orbitPlate,
+.svg {
+  display: block;
+  inline-size: 100%;
+  block-size: auto;
+  color: var(--accent);
+}
+
+.plateLabel {
+  fill: var(--ink);
+  font: 600 19px Georgia, "Songti SC", SimSun, serif;
+  paint-order: stroke fill;
+  stroke: var(--paper);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.plateCallout {
+  pointer-events: none;
+}
+
+.illustrationControl,
+.item {
+  cursor: pointer;
+  outline-offset: 3px;
+}
+
+.illustrationControl:focus-visible,
+.item:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.illustrationFocus,
+.engravedOrbit {
+  pointer-events: none;
+  transition: opacity .18s ease, stroke .18s ease, stroke-width .18s ease;
+}
+
+.svg {
+  font: 500 13px "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+
+.svg :where(circle, rect, ellipse) { fill: currentColor; }
+.svg :where(line, path) { fill: none; stroke: currentColor; }
+.svg :where(marker path) { fill: currentColor; stroke: none; }
+.svg :where(text) { fill: var(--muted); }
+
+.svg .edgeHit {
+  stroke: transparent;
+  stroke-width: 20;
+  pointer-events: stroke;
+}
+
+.item .nodeLabel,
+.edgeLabel {
+  fill: var(--ink);
+  paint-order: stroke fill;
+  stroke: var(--paper);
+  stroke-linejoin: round;
+  stroke-width: 3px;
+  pointer-events: none;
+}
+
+.axis,
+.grid,
+.orbitRing {
+  color: var(--grid);
+  vector-effect: non-scaling-stroke;
+}
+
+.svg :is(text.axis, text.grid, text.orbitRing) {
+  fill: var(--muted);
+}
+
+.edge {
+  color: var(--muted);
+  vector-effect: non-scaling-stroke;
+}
+
+.item:is(:hover, :focus-visible, .active) .edge,
+.edge:is(.active, .related),
+.related .edge {
+  color: var(--accent);
+  stroke-width: 2.5;
+}
+
+.orbitRing,
+.planetRing {
+  fill: none;
+  stroke: var(--line);
+}
+
+.orbitCenter { color: #bd7539; }
+.planet { stroke: var(--paper); }
+.planetHighlight { fill: #fff; opacity: .42; pointer-events: none; }
+
+.note {
+  padding: .44rem .14rem 0;
+  font-size: .78rem;
+}
+
+.figure:has([data-space-observation]) :is(.sceneScale, .note:has(> .sceneScale:only-child)) {
+  display: none;
+}
+
+.detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: .65rem;
+  margin: .6rem 0 .2rem;
+  padding: .52rem .55rem .55rem .8rem;
+  border: 1px solid var(--grid);
+  border-radius: .55rem;
+  background: color-mix(in oklab, var(--accent) 5%, var(--paper));
+  overflow-wrap: anywhere;
+}
+
+.detail[data-pinned="true"] {
+  border-inline-start-color: var(--accent);
+}
+
+.detailText {
+  display: grid;
+  gap: .16rem;
+}
+
+.detailTitle {
+  font: 600 1.06rem/1.35 Georgia, "Songti SC", SimSun, serif;
+}
+
+.figure .detail p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.list,
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .15rem .9rem;
+  margin: .42rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.listItem,
+.legend > li {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  margin: 0;
+}
+
+.legend > li {
+  display: inline-flex;
+  align-items: center;
+  gap: .38rem;
+  color: var(--ink);
+}
+
+.legend > li::before {
+  display: inline-block;
+  inline-size: .75rem;
+  block-size: 2px;
+  background: var(--mark, var(--accent));
+  content: "";
+}
+
+.figure :is(.listButton, .close, .expand, .disclosure > summary) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 1.75rem;
+  min-inline-size: 1.75rem;
+  max-inline-size: 100%;
+  padding: .12rem .42rem;
+  border: 1px solid transparent;
+  border-radius: .35rem;
+  background: transparent;
+  color: var(--muted);
+  font: 500 .8rem/1.45 "Segoe UI", "Microsoft YaHei", sans-serif;
+  cursor: pointer;
+}
+
+.figure :is(.listButton, .close, .expand, .disclosure > summary):hover {
+  background: var(--control-hover);
+  color: var(--ink);
+}
+
+.figure .listButton {
+  gap: .42rem;
+  justify-content: start;
+  text-align: start;
+}
+
+.list .listButton::before {
+  flex: none;
+  inline-size: .36rem;
+  block-size: .36rem;
+  border-radius: 50%;
+  background: var(--mark, var(--accent));
+  content: "";
+}
+
+.figure .listButton[aria-pressed="true"] {
+  color: var(--ink);
+  border-color: color-mix(in oklab, var(--accent) 50%, var(--grid));
+  background: var(--control-selected);
+}
+
+.figure :is(.listButton, .close, .expand, .disclosure > summary, .tableWrap):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.figure .close {
+  position: relative;
+  padding: 0;
+}
+
+.close::before,
+.close::after {
+  position: absolute;
+  inline-size: .65rem;
+  border-block-start: 1.5px solid currentColor;
+  transform: rotate(45deg);
+  content: "";
+}
+
+.close::after {
+  transform: rotate(-45deg);
+}
+
+.disclosure {
+  margin-block-start: .35rem;
+}
+
+.disclosure > summary {
+  gap: .58rem;
+  list-style: none;
+}
+
+.disclosure > summary::-webkit-details-marker { display: none; }
+
+.disclosure > summary::before,
+.expand::before {
+  flex: none;
+  inline-size: .37rem;
+  block-size: .37rem;
+  border-inline-end: 1.5px solid currentColor;
+  border-block-end: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  content: "";
+}
+
+.disclosure[open] > summary::before,
+.expand[aria-expanded="true"]::before {
+  transform: translateY(-.09rem) rotate(45deg);
+}
+
+.disclosure > .list {
+  gap: .15rem .35rem;
+  margin: .2rem 0 0;
+  padding: .28rem .36rem;
+  border: 1px solid var(--grid);
+  border-radius: .5rem;
+  background: var(--paper);
+}
+
+.tableWrap {
+  display: block;
+  margin: .28rem 0 0;
+  border: 1px solid var(--grid);
+  border-radius: .5rem;
+  overflow: auto;
+  max-block-size: min(19rem, 55dvh);
+  background: var(--paper);
+}
+
+.figure .table {
+  display: table;
+  inline-size: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  color: var(--ink);
+  font-size: .84rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.figure .table :is(th, td) {
+  padding: .4rem .65rem;
+  border: 0;
+  border-block-end: 1px solid var(--grid);
+  text-align: start;
+  color: var(--ink);
+  background: transparent;
+}
+
+.figure .table thead th {
+  position: sticky;
+  z-index: 1;
+  inset-block-start: 0;
+  border-block-end-color: var(--line);
+  background: color-mix(in oklab, var(--paper) 74%, var(--grid));
+}
+
+.tree {
+  display: grid;
+  gap: .25rem;
+  margin: 0;
+  padding: .6rem;
+  list-style: none;
+}
+
+.tree ul {
+  margin-inline-start: .52rem;
+  padding: .15rem 0 .15rem min(2.7cqi, 1.1rem);
+  border-inline-start: 1px solid var(--line);
+  list-style: none;
+}
+
+.treeRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .35rem;
+}
+
+.figure .expand { padding: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .illustrationFocus,
+  .engravedOrbit { transition: none; }
+}
+
+@media (forced-colors: active) {
+  .figure .listButton[aria-pressed="true"],
+  .illustrationControl:focus-visible,
+  .engineCanvas [data-visualizer-item]:focus-visible {
+    outline: 2px solid Highlight;
+  }
+}

@@ -16,12 +16,13 @@ import alertCircleAnimation from "../../../../assets/animations/alert-circle.jso
 import type { Message, Run } from "./types";
 import { buildModelPreviews, type RunEvent } from "../hooks/runEvents";
 import styles from "./ResearchPanel.module.css";
+import ReportReader from "./ReportReader";
 import ResearchDetails from "./ResearchDetails";
 import { nodeLabels, toolLabels } from "./sourceLabels";
 
 type ResearchTab = "report" | "activities" | "details";
 const tabs: ResearchTab[] = ["report", "activities", "details"];
-import { displayReport, reportLink, safeRunError } from "./reportDisplay";
+import { displayReport, safeRunError } from "./reportDisplay";
 
 type Props = {
   run: Run;
@@ -70,6 +71,7 @@ function actionName(action: string) {
 function eventHeading(event: RunEvent) {
   const node = textField(event.data, "node");
   const tool = textField(event.data, "tool");
+  if (event.kind === "node.started" && node === "visualizer") return "正在生成图解";
   if (event.kind === "node.started") return `${nodeLabels[node] || node || "研究节点"}开始`;
   if (event.kind === "node.completed") return `${nodeLabels[node] || node || "研究节点"}完成`;
   if (event.kind === "tool.started") return `正在${toolLabels[tool] || tool || "调用工具"}`;
@@ -215,10 +217,35 @@ function mergeActivityEvents(events: RunEvent[]) {
   return entries;
 }
 
+function researchRoute(entries: ActivityEntry[]) {
+  type Stop = { id: number; label: string; entries: ActivityEntry[]; reason?: string; round?: number };
+  const stops: Stop[] = [];
+  let round = 0;
+  let gap = "";
+  for (const entry of entries) {
+    const event = entry.ending || entry.event;
+    const data = event.data;
+    const node = textField(data, "node");
+    const planned = event.kind === "node.completed" && node === "planner" && data.action === "research";
+    const writing = node === "reporter" && entry.event.kind.startsWith("node.");
+    if (!stops.length || planned || writing) {
+      const label = planned ? `第 ${++round} 轮研究` : writing ? "整理研究报告" : "背景调查与规划";
+      stops.push({id: entry.event.id, label, entries: [], round: planned ? round : undefined,
+        reason: planned && round > 1 ? gap || textField(data, "message") : undefined});
+      if (planned) gap = "";
+    }
+    if (node === "analyst" && event.kind === "node.completed")
+      gap = data.sufficient === false ? textField(data, "message") : "";
+    stops[stops.length - 1].entries.push(entry);
+  }
+  return stops;
+}
+
 export default function ResearchPanel({ run, report, events, open, status, stage, active, onClose, closeButtonRef }: Props) {
-  const hasReport = !!report?.metadata?.report_id;
+  const generatingVisuals = active && (run.stage === "visualizer" || events.some(event => event.kind === "node.started" && event.data.node === "visualizer"));
+  const hasReport = !!report?.metadata?.report_id && !generatingVisuals;
   const activityPreviews = buildModelPreviews(events, run.research_mode)
-    .filter(preview => !report?.metadata?.report_id || active)
+    .filter(preview => (!report?.metadata?.report_id || active) && !(generatingVisuals && preview.node === "reporter"))
     .reduce((latest, preview) => {
       const index = latest.findIndex(item => item.node === preview.node);
       if (index === -1) latest.push(preview);
@@ -251,8 +278,9 @@ export default function ResearchPanel({ run, report, events, open, status, stage
   }, [run.id]);
 
   useEffect(() => {
-    if (!tabWasChosen.current) setTab(reportTabAvailable ? "report" : "activities");
-  }, [run.id, report?.id, reportPreview?.key, hasReport, reportTabAvailable]);
+    if (!reportTabAvailable && tab === "report") setTab("activities");
+    else if (!tabWasChosen.current) setTab(reportTabAvailable ? "report" : "activities");
+  }, [run.id, report?.id, reportPreview?.key, hasReport, reportTabAvailable, tab]);
 
   useEffect(() => {
     if (!open || hasEntered) return;
@@ -290,6 +318,7 @@ export default function ResearchPanel({ run, report, events, open, status, stage
 
   const subtasks = run.subtasks || [];
   const timeline = mergeActivityEvents(events);
+  const route = researchRoute(timeline);
   const expanded = open && hasEntered;
   const className = `${styles.researchPanel} ${expanded ? styles.researchPanelOpen : styles.researchPanelClosed}`;
   return <aside className={className} aria-label="研究进度" aria-hidden={!open} inert={!open}>
@@ -307,14 +336,8 @@ export default function ResearchPanel({ run, report, events, open, status, stage
       <section id={reportPanelId} role="tabpanel" aria-labelledby={reportTabId} hidden={tab !== "report"} tabIndex={0} className={`${styles.tabPanel} ${styles.reportPanel}`}>
         {hasReport && report ? <>
           <article className={styles.reportContent}>
-            <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={{
-              h2: ({ node, children }) => <h2 className={node?.children.length === 1 && node.children[0].type === "text" && node.children[0].value === "参考文献" ? styles.referencesHeading : undefined}>{children}</h2>,
-              a: ({ href, children }) => {
-                const safeHref = reportLink(href);
-                return safeHref ? <a href={safeHref} target="_blank" rel="noopener noreferrer">{children}</a> : <span>{children}</span>;
-              },
-              img: () => null,
-            }}>{displayReport(report.content, events.some(event => event.kind === "report.fallback"))}</ReactMarkdown>
+            <ReportReader key={report.id} reportId={reportId} sourceContent={report.content} title={run.query} evidence={report.metadata?.evidence}
+              content={displayReport(report.content, events.some(event => event.kind === "report.fallback"))}/>
           </article>
           {reportId && <div className={styles.reportDownloads}>
             <a href={`/api/reports/${reportId}/markdown`}>下载研究报告</a>
@@ -336,8 +359,19 @@ export default function ResearchPanel({ run, report, events, open, status, stage
           {status !== stage && <span className={styles.statusLabel}>{status}</span>}
         </div>
         {run.error && <p className={styles.runError}>{safeRunError(run.error).message}</p>}
-        {timeline.length > 0 && <ol className={styles.liveActivityList} aria-label="实时研究活动">
-          {timeline.map(({ event, ending }) => {
+        {route.length > 0 && <div className={styles.route} aria-label="研究路线"><h3>研究路线</h3>{route.map((stop,index) => {
+          const key = "route-" + stop.id;
+          const note = subtasks.find(step => step.index === stop.round);
+          const expanded = activityExpanded[key] ?? index === route.length - 1;
+          return <section key={key} className={styles.routeStop} data-current={index === route.length - 1}>
+            <button type="button" className={styles.routeTitle} aria-expanded={expanded}
+              onClick={() => setActivityExpanded(previous => ({...previous, [key]: !expanded}))}>
+              <strong>{stop.label}</strong><small>{stop.entries.length} 项活动　{expanded ? "−" : "＋"}</small>
+            </button>
+            {note && <p className={styles.routeSummary}>{note.task}{note.sources && ` · ${note.sources.length} 条来源`}{note.findings && ` · ${note.findings.length} 项发现`}</p>}
+            {stop.reason && <p className={styles.followup}>↳ 补充研究 · {stop.reason}</p>}
+            {expanded && <ol className={styles.liveActivityList} aria-label="实时研究活动">
+          {stop.entries.map(({ event, ending }) => {
             const displayEvent = ending || event;
             const data = { ...event.data, ...(ending?.data || {}) };
             const combinedEvent = { ...displayEvent, data };
@@ -396,7 +430,8 @@ export default function ResearchPanel({ run, report, events, open, status, stage
               {event !== timeline[timeline.length - 1]?.event && <hr />}
             </li>;
           })}
-        </ol>}
+        </ol>}</section>;
+        })}</div>}
         {activityPreviews.length > 0 && <section className={styles.liveDrafts} aria-label="模型实时输出">
           {activityPreviews.map(preview => {
             const draftKey = `${run.id}:${preview.key}`;
@@ -441,7 +476,7 @@ export default function ResearchPanel({ run, report, events, open, status, stage
       </section>
 
       <section id={detailsPanelId} role="tabpanel" aria-labelledby={detailsTabId} hidden={tab !== "details"} tabIndex={0} className={styles.tabPanel}>
-        <ResearchDetails runId={run.id} enabled={open && tab === "details"} active={active} />
+        <ResearchDetails runId={run.id} enabled={open && tab === "details"} active={active} hideReporterOutput={generatingVisuals} />
       </section>
     </div>
   </aside>;

@@ -243,3 +243,13 @@
   .tabIndicator { transition: none; }
   .liveActivityShimmer { color: #e8e6f2; background: none; -webkit-background-clip: border-box; background-clip: border-box; filter: none; animation: none !important; }
 }
+
+.route { padding:8px 0 }
+.route h3 { font-size:14px; color:var(--panel-heading); margin:0 0 16px }
+.routeStop { position:relative; border-left:1px solid #393545; padding:0 0 14px 17px; margin-left:6px }
+.routeStop::before { position:absolute; content:""; top:11px; left:-4px; width:7px; height:7px; border-radius:50%; background:#888399 }
+.routeStop[data-current="true"]::before { background:#bcb1fe; box-shadow:0 0 10px #9681e18a }
+.routeTitle { display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; text-align:left; border:0; background:none; color:var(--panel-heading); padding:5px 0; cursor:pointer }
+.routeTitle small { color:#ada6c0 }
+.followup { margin:6px 0; padding:4px 10px; border-left:2px solid #baa074; color:#d8c298; font-size:12px }
+.routeSummary { margin:0 0 7px; color:var(--panel-muted); font-size:12px; line-height:1.6 }

@@ -35,6 +35,8 @@
 
 支持固定证据的报告提供“固定证据重新生成”，可选回答风格并手动填写模型 ID；留空使用原报告模型。新版本追加到对话，每版可下载或通过“查看报告”在研究面板中打开。任务进行时不能再次提交。
 
+桌面研究工作台用会话标题旁的徽标显示任务阶段。活动页按规划事件展开当前轮次，保留工具、来源和补查理由。在聊天或面板的正式报告中点击数字引用可查看该来源的已存证据。点击「专注阅读」打开带章节目录的阅读视图，按 Esc 返回。
+
 ## 验收
 
 从仓库根目录运行：
@@ -48,6 +50,8 @@ pnpm --dir apps/web exec tsc app/hooks/runEvents.ts --target es2020 --module com
 node apps/web/app/hooks/runEvents.test.cjs (Resolve-Path .cache/events-test/hooks/runEvents.js)
 pnpm --dir apps/web exec tsc app/workspace/reportDisplay.ts --target es2020 --module commonjs --outDir ../../.cache/report-display-test --skipLibCheck
 node apps/web/app/workspace/reportDisplay.test.cjs (Resolve-Path .cache/report-display-test/reportDisplay.js)
+pnpm --dir apps/web exec tsc app/workspace/figurePlacement.ts --target es2020 --module commonjs --outDir ../../.cache/visualizer-figure-placement --skipLibCheck
+node apps/web/app/workspace/figurePlacement.test.cjs (Resolve-Path .cache/visualizer-figure-placement/figurePlacement.js)
 ```
 
 桌面交互验收可以使用带真实 API/SQLite、模拟模型和搜索、但不启动 worker 的浏览器 fixture：

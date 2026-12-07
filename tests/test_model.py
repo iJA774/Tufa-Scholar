@@ -12,6 +12,7 @@ from jinja2 import StrictUndefined, UndefinedError
 from pydantic import BaseModel, ConfigDict
 
 from src.agents.literature import ResearchActionOutput
+from src.agents.visualizer import Output as VisualizationOutput
 import src.integrations.model as model_client
 from src.integrations.model import PROMPT_ENV, PROMPT_IDS, ModelServiceError, StructuredOutputError, structured, structured_input_units
 
@@ -72,6 +73,7 @@ class ModelTests(unittest.TestCase):
             ('literature/researcher', '论文研究角色', 'paper', [{'name': 'collect_evidence', 'description': '提取证据', 'input_schema': {}}]),
             ('literature/analyst', '分析角色', 'web', []),
             ('literature/reporter', '报告角色', 'web', []),
+            ('literature/visualizer', 'visualizer', 'none', []),
         ]
         self.assertEqual({case[0] for case in cases}, PROMPT_IDS)
         self.assertIs(PROMPT_ENV.undefined, StrictUndefined)
@@ -80,28 +82,31 @@ class ModelTests(unittest.TestCase):
         config = {'base_url': 'https://example.invalid/v1', 'model': 'test'}
         payload = {'question': '材料 {{ CURRENT_TIME }} {{ OUTPUT_SCHEMA }} {% include "private" %}'}
         clock_values = [
-            datetime(2026, 12, 31, 23, 59, second, tzinfo=timezone(timedelta(hours=8)))
-            for second in range(52, 60)
+            datetime(2026, 12, 31, 23, 59, 51, tzinfo=timezone(timedelta(hours=8))) + timedelta(seconds=offset)
+            for offset in range(len(cases))
         ]
         with patch('src.integrations.model.settings.model_config', return_value=config), patch('src.integrations.model.datetime') as clock:
             clock.now.side_effect = clock_values
             for index, (prompt_id, role, mode, tools) in enumerate(cases):
-                with self.subTest(prompt_id=prompt_id), patch('src.integrations.model.httpx.post', return_value=self.response(json.dumps(output))) as post:
+                expected_output = {'version': 1, 'figures': []} if prompt_id == 'literature/visualizer' else output
+                schema = VisualizationOutput if prompt_id == 'literature/visualizer' else Output
+                with self.subTest(prompt_id=prompt_id), patch('src.integrations.model.httpx.post', return_value=self.response(json.dumps(expected_output))) as post:
                     text_output = prompt_id in {'literature/planner', 'literature/route', 'literature/researcher', 'literature/analyst', 'literature/reporter'}
-                    result = structured(prompt_id, payload, None if text_output else Output, template_context=self.context(role, mode, tools))
-                self.assertEqual(json.loads(result) if text_output else result.model_dump(), output)
+                    result = structured(prompt_id, payload, None if text_output else schema, template_context=self.context(role, mode, tools))
+                self.assertEqual(json.loads(result) if text_output else result.model_dump(), expected_output)
                 body = post.call_args.kwargs['json']
                 system, user = body['messages']
                 expected_time = clock_values[index].isoformat(timespec='seconds')
-                self.assertTrue(system['content'].startswith(f'---\nCURRENT_TIME: {expected_time}\n---\n'))
+                if prompt_id != 'literature/visualizer':
+                    self.assertTrue(system['content'].startswith(f'---\nCURRENT_TIME: {expected_time}\n---\n'))
                 self.assertIn(role, system['content'])
-                if prompt_id not in {'runtime/dispatcher', 'literature/route', 'literature/planner'}:
+                if prompt_id not in {'runtime/dispatcher', 'literature/route', 'literature/planner', 'literature/visualizer'}:
                     self.assertIn(f'`{mode}`', system['content'])
                 for tool in tools:
                     self.assertNotIn(tool['name'], system['content'])
                     self.assertNotIn(tool['description'], system['content'])
                 if not text_output:
-                    self.assertIn(json.dumps(Output.model_json_schema(), ensure_ascii=False, separators=(',', ':')), system['content'])
+                    self.assertIn(json.dumps(schema.model_json_schema(), ensure_ascii=False, separators=(',', ':')), system['content'])
                 self.assertNotIn('{{ CURRENT_TIME }}', system['content'])
                 self.assertNotIn('{{ OUTPUT_SCHEMA }}', system['content'])
                 self.assertEqual(user['role'], 'user')
@@ -111,6 +116,21 @@ class ModelTests(unittest.TestCase):
                 else:
                     self.assertEqual(body['response_format'], {'type': 'json_object'})
         self.assertEqual(clock.now.call_count, len(cases))
+
+    def test_visualizer_rate_limit_is_one_observed_request(self):
+        config = {'base_url': 'https://example.invalid/v1', 'model': 'test'}
+        with (patch('src.integrations.model.settings.model_config', return_value=config),
+              patch('src.integrations.model.observer') as observer,
+              patch('src.integrations.model.httpx.post', return_value=self.response(status=429)) as post,
+              patch('src.integrations.model.time.sleep') as sleep):
+            with self.assertRaises(ModelServiceError):
+                structured('literature/visualizer', {'report': 'fixture'}, VisualizationOutput, max_attempts=1)
+        post.assert_called_once()
+        self.assertEqual(post.call_args.kwargs['timeout'], 45)
+        observer.return_value.begin.assert_called_once()
+        observer.return_value.end.assert_called_once()
+        self.assertEqual(observer.return_value.end.call_args.args[2], 429)
+        sleep.assert_not_called()
 
     def test_structured_input_units_measure_rendered_system_and_serialized_payload_deterministically(self):
         context = self.context('planner role', 'paper', [{'name': 'search_papers', 'description': 'search', 'input_schema': {}}])
