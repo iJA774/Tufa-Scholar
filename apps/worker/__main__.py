@@ -23,8 +23,11 @@ def run_once():
             return False
         from src.agents.visualizer import generate
         try:
-            with track_token_usage(lambda total: repository.add_visualization_tokens(retry['report_id'], total)):
-                result = generate(retry['content'], retry)
+            with (
+                diagnostic_scope(run_id=retry['run_id']),
+                track_token_usage(lambda total: repository.add_visualization_tokens(retry['report_id'], total)),
+            ):
+                result = generate(retry['content'], retry, question=retry['query'])
         except Exception as exc:
             logging.getLogger('tufa.worker').warning('visualizer_retry_failed type=%s', type(exc).__name__)
             result = {'version': 1, 'status': 'failed', 'figures': []}
@@ -76,7 +79,7 @@ def run_once():
                     repository.record_research_event(run_id, 'node.started', {'node': 'visualizer'})
                     try:
                         from src.agents.visualizer import generate
-                        visualization = generate(content, research)
+                        visualization = generate(content, research, question=research['query'])
                     except Exception as exc:
                         log.warning('visualizer_failed run_id=%s type=%s', run_id, type(exc).__name__)
                         visualization = {'version': 1, 'status': 'failed', 'figures': []}

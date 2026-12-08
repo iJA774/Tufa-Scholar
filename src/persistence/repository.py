@@ -550,7 +550,7 @@ def retry_visualization(report_id):
 def claim_visualization():
     with connect_database() as db:
         db.execute('BEGIN IMMEDIATE')
-        row = _one(db, "SELECT v.report_id,v.attempt,r.content,r.run_id,t.model_name,t.reasoning_effort FROM report_visualizations v JOIN reports r ON r.id=v.report_id JOIN tasks t ON t.id=r.run_id WHERE v.status='pending' ORDER BY v.rowid LIMIT 1")
+        row = _one(db, "SELECT v.report_id,v.attempt,r.content,r.run_id,t.query,t.model_name,t.reasoning_effort FROM report_visualizations v JOIN reports r ON r.id=v.report_id JOIN tasks t ON t.id=r.run_id WHERE v.status='pending' ORDER BY v.rowid LIMIT 1")
         if row:
             db.execute("UPDATE report_visualizations SET status='running' WHERE report_id=? AND attempt=?", (row['report_id'], row['attempt']))
         db.commit()

@@ -946,9 +946,9 @@ def structured(prompt_id, payload, schema, *, model_options=None, template_conte
     payload_json = json.dumps(payload, ensure_ascii=False, separators=(',', ':'))
     options = _decision_request_options(prompt_id, payload, model_options or {})
     if prompt_id == 'literature/visualizer':
-        options = {'max_completion_tokens': 8192}
+        options['max_completion_tokens'] = 8192
     for parameter in tuple(options):
-        if prompt_id == 'literature/visualizer':
+        if prompt_id == 'literature/visualizer' and parameter == 'max_completion_tokens':
             continue
         if parameter == 'reasoning_effort':
             effort_key = _reasoning_effort_compatibility_parameter(options[parameter])
