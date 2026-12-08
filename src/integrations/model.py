@@ -7,6 +7,7 @@ from collections import OrderedDict
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -411,6 +412,21 @@ def _response_error_payloads(response):
             frame.append(line[5:].lstrip())
     append_frame()
     return payloads
+
+
+def _reporter_retry_delay(response):
+    """Honor a short Retry-After without holding the single worker for a long outage."""
+    hint = response.headers.get('Retry-After')
+    if hint is None:
+        return 2
+    try:
+        if re.fullmatch('[0-9]+', hint):
+            delay = int(hint)
+        else:
+            delay = (parsedate_to_datetime(hint) - datetime.now(timezone.utc)).total_seconds()
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return max(1, delay) if delay <= 10 else None
 
 
 def _model_http_failure_category(response):
@@ -1084,6 +1100,13 @@ def structured(prompt_id, payload, schema, *, model_options=None, template_conte
                            int((time.monotonic() - attempt_started) * 1000), exc.response.status_code,
                            type(exc).__name__, diagnostic_id)
             status = exc.response.status_code
+            if prompt_id == 'literature/reporter' and status == 503 and attempt == 1 and attempt < max_attempts:
+                # raise_for_status runs before the response stream is consumed.
+                delay = _reporter_retry_delay(exc.response)
+                if delay is not None:
+                    logger.info('reporter_retry run_id=%s status=503 delay_seconds=%s', run_id, delay)
+                    time.sleep(delay)
+                    continue
             category = _model_http_failure_category(exc.response)
             raise ModelServiceError(f'模型服务请求失败 (HTTP {status})', category=category) from None
         except httpx.RequestError as exc:

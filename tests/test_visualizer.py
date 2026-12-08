@@ -117,6 +117,60 @@ class VisualizerTests(unittest.TestCase):
         self.assertTrue(payload['question'].startswith('Research this subject. '))
         self.assertTrue(payload['question'].endswith(instruction))
 
+    def test_resolve_report_headings_and_keep_valid_unplaced_figures(self):
+        report = '# Title\n\n## First\n\n## Shared\n\n## Shared\n\n## References'
+        base = {'kind': 'timeline', 'title': 'History', 'summary': 'Events',
+                'data': {'scale': 'sequence', 'events': [{'id': 'a', 'label': 'First'}]}}
+        placements = [
+            ({'section_title': 'First', 'section_line': 2}, 3),
+            ({'section_title': 'Shared', 'section_line': 7}, 7),
+            ({'section_title': 'Shared'}, None),
+            ({'section_title': 'Unknown', 'section_line': 3}, None),
+            ({'section_line': 3}, 3),
+            ({'section_line': 9}, None),
+            ({'section_line': True}, None),
+        ]
+        figures = [dict(base, id=str(i), **placement) for i, (placement, _) in enumerate(placements)]
+        with patch('src.agents.visualizer.structured', return_value=Output(version=1, figures=figures)) as model:
+            result = generate(report)
+        self.assertEqual(result['status'], 'ready')
+        self.assertEqual([f.get('section_line') for f in result['figures']], [line for _, line in placements])
+        self.assertTrue(all('section_title' not in f for f in result['figures']))
+        model.assert_called_once()
+
+    def test_rejected_figure_logs_schema_path_without_model_values(self):
+        base = {'id': 't', 'kind': 'timeline', 'title': 'History', 'summary': 'Events',
+                'data': {'scale': 'sequence', 'events': [{'id': 'a', 'label': 'Event'}]}}
+        bad = copy.deepcopy(base)
+        bad['section_line'] = 999
+        bad['data']['events'][0] = {'id': 'a', 'private-key': 'private-value'}
+        with patch('src.agents.visualizer.structured', return_value=Output(version=1, figures=[bad, base])), \
+             self.assertLogs('tufa.agent.visualizer', level='INFO') as logs:
+            result = generate('# Title')
+        self.assertEqual(result['figures'], [base])
+        output = '\n'.join(logs.output)
+        self.assertIn('code=anchor path=figures[0].section_line', output)
+        self.assertIn('code=missing_field path=figures[0].data.events[0].label', output)
+        self.assertNotIn('private', output)
+
+    def test_category_axis_uses_label_and_scatter_requires_numeric_coordinates(self):
+        from src.agents.visualizer import validate_figure
+
+        for mode, x, accepted in [('bar', 'Group A', True), ('line', None, True),
+                                  ('bar', 'Group B', False), ('scatter', 'Group A', False),
+                                  ('scatter', 1.25, True)]:
+            point = {'id': 'sample', 'label': 'Group A', 'x': x, 'y': 2}
+            figure = {'id': 'plot', 'kind': 'chart', 'title': 'Plot', 'summary': 'Summary',
+                      'data': {'mode': mode, 'x_label': 'Group', 'y_label': 'Value',
+                               'series': [{'id': 'series', 'label': 'Series', 'points': [point]}]}}
+            with self.subTest(mode=mode, x=x):
+                if accepted:
+                    validate_figure(figure, set())
+                    self.assertEqual('x' in point, mode == 'scatter')
+                else:
+                    with self.assertRaises(ValueError):
+                        validate_figure(figure, set())
+
     def test_retired_hotspot_canvas_is_rejected(self):
         retired = {
             'id': 'map', 'kind': 'hotspots', 'title': 'Map', 'summary': 'Locations',

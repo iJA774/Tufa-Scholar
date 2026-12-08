@@ -5,6 +5,7 @@
 ## 已实现的基础能力
 
 - 项目、对话、任务、文献、收藏夹、Markdown 报告和 CSV 证据表使用本机 SQLite；worker 单进程顺序执行任务，支持失败、中断和显式重试。
+- 终稿遇到短暂的 HTTP 503 可自动重试。报告图解按标题匹配章节，缺少可靠位置的合格图显示在参考文献前，无参考文献时显示在文末。
 - 本地 FTS5/BM25 检索、OpenAlex 外部论文检索及混合排名；支持 PDF 上传、同文件去重、原文版本和按页保存的文本证据。
 - `src/tools/` 提供论文检索、网页搜索、网页读取和证据提取的显式工具目录。工具可独立执行，项目、来源和收藏夹范围由上下文固定。
 - 网页搜索支持 DuckDuckGo、Tavily、InfoQuest、Brave、Serper、arXiv、Searx 和 Wikipedia。公开网页与 PDF 读取包含公网地址校验、重定向检查、分页提取和错误脱敏；详见 [WEB_SEARCH.md](WEB_SEARCH.md)。
