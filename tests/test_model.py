@@ -825,6 +825,36 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(result, '# 研究\n\n结论 [[E1]]')
         self.assertNotIn('response_format', post.call_args.kwargs['json'])
 
+    def test_streamed_reporter_recovers_from_initial_503(self):
+        config = {'base_url': 'https://example.invalid/v1', 'model': 'test'}
+        unavailable = self.response(status=503)
+        unavailable.headers['Retry-After'] = '3'
+        chunks = 'data: {"choices":[{"delta":{"content":"Recovered"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'
+        ok = httpx.Response(200, request=unavailable.request, text=chunks, headers={'content-type': 'text/event-stream'})
+        events = []
+        with patch.object(model_client.settings, 'model_config', return_value=config), \
+             patch.object(model_client.httpx, 'stream', side_effect=[nullcontext(unavailable), nullcontext(ok)]) as stream, \
+             patch.object(model_client.time, 'sleep') as sleep:
+            result = structured('literature/reporter', {}, None, on_stream=lambda kind, data: events.append((kind, data)))
+        self.assertEqual(result, 'Recovered')
+        self.assertEqual(stream.call_count, 2)
+        sleep.assert_called_once_with(3)
+        self.assertEqual([d['attempt'] for k, d in events if k == 'model.started'], [1, 2])
+
+    def test_reporter_limits_retry_to_short_pre_response_503(self):
+        config = {'base_url': 'https://example.invalid/v1', 'model': 'test'}
+        for hint, expected_calls in [(None, 2), ('120', 1), ('bad', 1)]:
+            response = self.response(status=503)
+            if hint:
+                response.headers['Retry-After'] = hint
+            with self.subTest(hint=hint), patch.object(model_client.settings, 'model_config', return_value=config), \
+                 patch.object(model_client.httpx, 'post', return_value=response) as post, \
+                 patch.object(model_client.time, 'sleep') as sleep:
+                with self.assertRaises(ModelServiceError):
+                    structured('literature/reporter', {}, None)
+                self.assertEqual(post.call_count, expected_calls)
+                self.assertEqual(sleep.call_count, expected_calls - 1)
+
     def test_explainer_guidance_applies_to_direct_answers_and_reports(self):
         config = {'base_url': 'https://example.invalid/v1', 'model': 'test'}
         explainer = {**self.context(), 'report_format': 'explainer'}
