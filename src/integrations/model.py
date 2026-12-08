@@ -869,9 +869,11 @@ def _stream_response(response, on_stream, attempt, phase, secrets=(), native_too
     return ''.join(parts), usage, finish_reason, None
 
 
-def _disable_rejected_optional_parameter(response, request_body, config):
+def _disable_rejected_optional_parameter(response, request_body, config, *, reasoning_only=False):
     rejected = _rejected_optional_parameter(response, request_body)
     if not rejected:
+        return False
+    if reasoning_only and rejected != 'reasoning_effort' and not rejected.startswith('reasoning_effort='):
         return False
     if rejected == _reasoning_cap_compatibility_parameter(request_body):
         request_body.pop('max_completion_tokens', None)
@@ -891,10 +893,10 @@ def _disable_rejected_optional_parameter(response, request_body, config):
     return True
 
 
-def _post_structured(config, headers, request_body, *, on_stream, attempt, phase, secrets, native_tools=None, single_request=False):
+def _post_structured(config, headers, request_body, *, on_stream, attempt, phase, secrets, native_tools=None, visualizer=False):
     """Send one completion, retrying only explicit pre-response option rejections."""
     url = base_url(config['base_url']) + '/chat/completions'
-    for _ in range(1 if single_request else len(COMPATIBLE_OPTIONAL_PARAMS) + 1):
+    for _ in range(2 if visualizer else len(COMPATIBLE_OPTIONAL_PARAMS) + 1):
         if request_body.get('stream') is True:
             with httpx.stream('POST', url, headers=headers, json=request_body, timeout=90) as response:
                 if _disable_rejected_optional_parameter(response, request_body, config):
@@ -907,8 +909,8 @@ def _post_structured(config, headers, request_body, *, on_stream, attempt, phase
                 )
             return response, content, usage, finish_reason, True, native_decision
 
-        response = httpx.post(url, headers=headers, json=request_body, timeout=45 if single_request else 90)
-        if not single_request and _disable_rejected_optional_parameter(response, request_body, config):
+        response = httpx.post(url, headers=headers, json=request_body, timeout=45 if visualizer else 90)
+        if _disable_rejected_optional_parameter(response, request_body, config, reasoning_only=visualizer):
             continue
         response.raise_for_status()
         body = response.json()
@@ -946,9 +948,10 @@ def structured(prompt_id, payload, schema, *, model_options=None, template_conte
     payload_json = json.dumps(payload, ensure_ascii=False, separators=(',', ':'))
     options = _decision_request_options(prompt_id, payload, model_options or {})
     if prompt_id == 'literature/visualizer':
-        options = {'max_completion_tokens': 8192}
+        options.setdefault('reasoning_effort', 'medium')
+        options['max_completion_tokens'] = 8192
     for parameter in tuple(options):
-        if prompt_id == 'literature/visualizer':
+        if prompt_id == 'literature/visualizer' and parameter == 'max_completion_tokens':
             continue
         if parameter == 'reasoning_effort':
             effort_key = _reasoning_effort_compatibility_parameter(options[parameter])
@@ -1013,7 +1016,7 @@ def structured(prompt_id, payload, schema, *, model_options=None, template_conte
                 phase=phase,
                 secrets=secrets,
                 native_tools=native_tools,
-                **({'single_request': True} if prompt_id == 'literature/visualizer' else {}),
+                visualizer=prompt_id == 'literature/visualizer',
             )
             # _post_structured may have removed an unsupported option.
             # Keep that decision for this call's schema-correction attempt too.

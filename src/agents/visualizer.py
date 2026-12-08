@@ -5,11 +5,15 @@ import math
 import re
 from typing import Any
 from pydantic import BaseModel, ConfigDict
+from src.infrastructure.diagnostics import diagnostic_context
 from src.integrations.model import structured
+
+logger = logging.getLogger('tufa.agent.visualizer')
 MAX_FIGURES = 8
 MAX_ITEMS = 60
 MAX_EDGES = 120
 MAX_INPUT = 24000
+MAX_QUESTION = 6000
 
 class Output(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
@@ -328,19 +332,24 @@ def _verify_evidence(data, allowed):
             _check_item_evidence(point, allowed)
 
 
-def generate(markdown, model_options=None):
+def generate(markdown, model_options=None, *, question=''):
     if not markdown.strip():
         return {'version': 1, 'status': 'empty', 'figures': []}
+    run_id = diagnostic_context().get('run_id', 'na')
     anchors = headings(markdown)
+    separator = '\n…\n'
     if len(markdown) > MAX_INPUT:
-        separator = '\n…\n'
         chunk = (MAX_INPUT - 2 * len(separator)) // 3
         middle = len(markdown) // 2 - chunk // 2
         sample = separator.join((markdown[:chunk], markdown[middle:middle + chunk], markdown[-chunk:]))
     else:
         sample = markdown
+    if len(question) > MAX_QUESTION:
+        head = (MAX_QUESTION - len(separator)) // 2
+        tail = MAX_QUESTION - len(separator) - head
+        question = separator.join((question[:head], question[-tail:]))
     try:
-        output = structured('literature/visualizer', {'report': sample, 'headings': anchors}, Output, model_options=model_options or {}, max_attempts=1)
+        output = structured('literature/visualizer', {'question': question, 'report': sample, 'headings': anchors}, Output, model_options=model_options or {}, max_attempts=1)
         if output.version != 1 or len(output.figures) > MAX_FIGURES:
             raise ValueError('envelope')
         valid = []
@@ -357,8 +366,8 @@ def generate(markdown, model_options=None):
             except (ValueError, TypeError, KeyError, RecursionError):
                 continue
         status = 'ready' if valid else 'empty' if not output.figures else 'failed'
-        logging.getLogger(__name__).info('visualizer status=%s figures=%d rejected=%d', status, len(valid), len(output.figures) - len(valid))
+        logger.info('visualizer run_id=%s status=%s figures=%d rejected=%d', run_id, status, len(valid), len(output.figures) - len(valid))
         return {'version': 1, 'status': status, 'figures': valid}
     except Exception as exc:
-        logging.getLogger(__name__).warning('visualizer failed type=%s', type(exc).__name__)
+        logger.warning('visualizer_failed run_id=%s type=%s', run_id, type(exc).__name__)
         return {'version': 1, 'status': 'failed', 'figures': []}
