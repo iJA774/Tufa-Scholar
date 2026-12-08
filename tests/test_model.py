@@ -117,6 +117,26 @@ class ModelTests(unittest.TestCase):
                     self.assertEqual(body['response_format'], {'type': 'json_object'})
         self.assertEqual(clock.now.call_count, len(cases))
 
+    def test_visualizer_honors_explicit_reasoning_effort_within_its_request_budget(self):
+        config = {'base_url': 'https://example.invalid/v1', 'model': 'test'}
+        payload = {'question': 'Include three diagrams.', 'report': '# Report', 'headings': [{'line': 1, 'title': 'Report'}]}
+        for effort, supported in [(None, True), ('high', True), ('high', False)]:
+            with self.subTest(effort=effort, supported=supported):
+                if not supported:
+                    model_client._remember_unsupported_parameter(config, 'reasoning_effort=high')
+                with (
+                    patch('src.integrations.model.settings.model_config', return_value=config),
+                    patch('src.integrations.model.httpx.post', return_value=self.response('{"version":1,"figures":[]}')) as post,
+                ):
+                    structured('literature/visualizer', payload, VisualizationOutput,
+                               model_options={'reasoning_effort': effort}, max_attempts=1)
+                post.assert_called_once()
+                self.assertEqual(post.call_args.kwargs['timeout'], 45)
+                body = post.call_args.kwargs['json']
+                self.assertEqual(body['max_completion_tokens'], 8192)
+                self.assertEqual(body.get('reasoning_effort'), effort if supported else None)
+                self.assertEqual(json.loads(body['messages'][1]['content']), payload)
+
     def test_structured_input_units_measure_rendered_system_and_serialized_payload_deterministically(self):
         context = self.context('planner role', 'paper', [{'name': 'search_papers', 'description': 'search', 'input_schema': {}}])
         first_payload = {'question': '中文 {{ CURRENT_TIME }}', 'phase': 'query'}

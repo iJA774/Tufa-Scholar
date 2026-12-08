@@ -79,15 +79,21 @@ class VisualizerTests(unittest.TestCase):
             self.assertEqual(generate(markdown)['status'], 'empty')
 
     def test_long_report_sampling_respects_input_limit(self):
-        from src.agents.visualizer import MAX_INPUT
+        from src.agents.visualizer import MAX_INPUT, MAX_QUESTION
 
         report = '# Heading\n' + 'x' * (MAX_INPUT * 2)
+        instruction = 'Place one diagram in each of the first three sections.'
+        question = 'Research this subject. ' + 'q' * (MAX_QUESTION * 2) + instruction
         with patch('src.agents.visualizer.structured', return_value=Output(version=1, figures=[])) as model:
-            self.assertEqual(generate(report)['status'], 'empty')
-        sampled = model.call_args.args[1]['report']
+            self.assertEqual(generate(report, question=question)['status'], 'empty')
+        payload = model.call_args.args[1]
+        sampled = payload['report']
         self.assertEqual(len(sampled), MAX_INPUT)
         self.assertTrue(sampled.startswith('# Heading\n'))
         self.assertTrue(sampled.endswith('x' * 100))
+        self.assertEqual(len(payload['question']), MAX_QUESTION)
+        self.assertTrue(payload['question'].startswith('Research this subject. '))
+        self.assertTrue(payload['question'].endswith(instruction))
 
     def test_retired_hotspot_canvas_is_rejected(self):
         retired = {
@@ -137,26 +143,36 @@ class VisualizerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {'TUFA_DATA_DIR':directory}):
             initialize_storage()
             project = repo.create_project('test')['id']
-            question = repo.create_question(project, None, 'question', 'local')
+            user_question = 'Place one diagram in each of the first three sections.'
+            question = repo.create_question(project, None, user_question, 'local', reasoning_effort='high')
+            run_id = question['run_id']
             report = '# Section\n' + 'report ' * 30
+            before_publish = []
             def agent(research, *, history, on_stage, on_subtask, on_event, on_detail):
                 on_event('node.completed', {'node':'reporter'})
                 return report, []
-            def failing(content, options):
-                self.assertEqual(repo.get_task(question['run_id'])['stage'], 'visualizer')
-                self.assertIsNone(repo.get_task(question['run_id'])['result'])
+            def failing(*args, **kwargs):
+                task = repo.get_task(run_id)
+                before_publish.append((task['stage'], task['result']))
                 raise RuntimeError('fixture')
-            with patch('src.agents.literature.run', side_effect=agent), patch('src.agents.visualizer.generate', side_effect=failing):
+            with patch('src.agents.literature.run', side_effect=agent), patch('src.agents.visualizer.generate', side_effect=failing) as initial:
                 self.assertTrue(run_once())
-            task = repo.get_task(question['run_id']); rid = task['result']['report_id']
+            self.assertEqual(before_publish, [('visualizer', None)])
+            self.assertEqual(initial.call_args.args[0], report)
+            self.assertEqual(initial.call_args.args[1]['reasoning_effort'], 'high')
+            self.assertEqual(initial.call_args.kwargs['question'], user_question)
+            task = repo.get_task(run_id); rid = task['result']['report_id']
             self.assertEqual(task['status'], 'succeeded')
             self.assertEqual(repo.get_report(rid)['content'], report)
             self.assertEqual(report_visualization(rid)['status'], 'failed')
             self.assertEqual(retry_report_visualization(rid)['status'], 'pending')
             self.assertEqual(retry_report_visualization(rid)['status'], 'pending')
             ready = {'version':1,'status':'ready','figures':[{'id':'a'}]}
-            with patch('src.agents.visualizer.generate', return_value=ready):
+            with patch('src.agents.visualizer.generate', return_value=ready) as regenerate:
                 self.assertTrue(run_once())
+            self.assertEqual(regenerate.call_args.args[0], report)
+            self.assertEqual(regenerate.call_args.args[1]['reasoning_effort'], 'high')
+            self.assertEqual(regenerate.call_args.kwargs['question'], user_question)
             self.assertEqual(report_visualization(rid), ready)
             self.assertEqual(repo.get_report(rid)['content'], report)
             with self.assertRaises(HTTPException) as error:
