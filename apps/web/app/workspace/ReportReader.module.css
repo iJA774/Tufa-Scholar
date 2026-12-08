@@ -1,5 +1,9 @@
 .open,:where(.focus) button,.dismiss { font:inherit; cursor:pointer; color:#d8d2ee; border:1px solid #484357; background:#24222f; border-radius:8px; padding:5px 12px }
 .open { font-size:12px; margin:0 0 14px }
+.navRow { display:flex; align-items:center; gap:.15rem }
+.spread > nav .figureJump { flex:none; width:auto; padding:2px 6px; color:#d9ceff; border:1px solid #554a6a; border-radius:5px; font-size:.73rem }
+.body [data-visualization] { scroll-margin-block-start:1rem }
+.figureCitations { display:flex; gap:.3rem; align-items:center; margin-top:.4rem; font-size:.83rem }
 .visualizationStatus {
   display: flex;
   flex-wrap: wrap;

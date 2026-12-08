@@ -71,7 +71,7 @@ function actionName(action: string) {
 function eventHeading(event: RunEvent) {
   const node = textField(event.data, "node");
   const tool = textField(event.data, "tool");
-  if (event.kind === "node.started" && node === "visualizer") return "正在生成图解";
+  if (event.kind === "node.started" && node === "visualizer") return "正文已完成，正在生成图解";
   if (event.kind === "node.started") return `${nodeLabels[node] || node || "研究节点"}开始`;
   if (event.kind === "node.completed") return `${nodeLabels[node] || node || "研究节点"}完成`;
   if (event.kind === "tool.started") return `正在${toolLabels[tool] || tool || "调用工具"}`;

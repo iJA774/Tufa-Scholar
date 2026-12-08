@@ -62,7 +62,7 @@ def _id(s):
         raise ValueError('id')
 
 def _item(item, extra=()):
-    _check(item, ('id', 'label'), ('detail', 'tone', *extra))
+    _check(item, ('id', 'label'), ('detail', 'tone', 'citations', *extra))
     _id(item['id'])
     _text(item['label'], 100)
     if 'detail' in item:
@@ -108,7 +108,7 @@ def _acyclic(nodes, edges):
     if seen != len(nodes):
         raise ValueError('cycle')
 
-def validate_figure(f, anchors):
+def validate_figure(f, anchors, citation_numbers=frozenset()):
     _check(f, ('id', 'kind', 'title', 'summary', 'data'), ('section_line', 'theme', 'note'))
     _id(f['id'])
     _text(f['title'], 100)
@@ -134,6 +134,7 @@ def validate_figure(f, anchors):
         validators[k](d)
     else:
         raise ValueError('kind')
+    _verify_evidence(d, citation_numbers)
     return f
 
 def _validate_orbit(d, space_scene=False):
@@ -216,7 +217,7 @@ def _validate_graph(d, k):
     ids = _unique(d['nodes'])
     forward = []
     for edge in d['edges']:
-        _check(edge, ('id', 'source', 'target', 'label'), ('detail', 'directed' if k == 'network' else 'back'))
+        _check(edge, ('id', 'source', 'target', 'label'), ('detail', 'citations', 'directed' if k == 'network' else 'back'))
         _id(edge['id'])
         _text(edge['label'], 100)
         if 'detail' in edge:
@@ -237,7 +238,7 @@ def _validate_hierarchy(d):
     _check(d, ('nodes',))
     _array(d['nodes'])
     for item in d['nodes']:
-        _item(item, ('parent',))
+        _item(item, ('parent', 'evidence_label'))
     ids = _unique(d['nodes'])
     roots = [x for x in d['nodes'] if 'parent' not in x]
     if len(roots) != 1:
@@ -271,7 +272,7 @@ def _validate_chart(d):
         _array(s['points'])
         targets.append(s)
         for p in s['points']:
-            _check(p, ('id', 'label', 'y'), ('x', 'low', 'high', 'detail'))
+            _check(p, ('id', 'label', 'y'), ('x', 'low', 'high', 'detail', 'citations'))
             _id(p['id'])
             _text(p['label'], 100)
             targets.append(p)
@@ -293,6 +294,43 @@ def _validate_chart(d):
     if len(targets) > MAX_ITEMS:
         raise ValueError('count')
     _unique(targets)
+
+def _published_citations(markdown):
+    parts = re.split(r'^## 参考文献[ \t]*\r?$', markdown, flags=re.M)
+    if len(parts) < 2:
+        return set()
+    body = '\n'.join(parts[:-1])
+    cited = set(re.findall(r'\\\[(\d{1,8})\\\]', body))
+    listed = set(re.findall(r'^- \\\[(\d{1,8})\\\] ', parts[-1], re.M))
+    return {int(number) for number in cited & listed if int(number) > 0}
+
+
+def _check_item_evidence(item, allowed):
+    # Drop an ungrounded annotation as a unit, keeping the usable figure.
+    numbers = item.get('citations')
+    if not (isinstance(numbers, list) and 1 <= len(numbers) <= 8
+            and all(type(n) is int and n in allowed for n in numbers)):
+        item.pop('citations', None)
+        item.pop('evidence_label', None)
+        return
+    item['citations'] = list(dict.fromkeys(numbers))
+    if 'evidence_label' in item:
+        try:
+            _text(item['evidence_label'], 18)
+        except ValueError:
+            del item['evidence_label']
+
+
+def _verify_evidence(data, allowed):
+    for key in ('nodes', 'edges', 'objects', 'events', 'features'):
+        for item in data.get(key, []):
+            _check_item_evidence(item, allowed)
+    if 'center' in data:
+        _check_item_evidence(data['center'], allowed)
+    for series in data.get('series', []):
+        for point in series['points']:
+            _check_item_evidence(point, allowed)
+
 
 def generate(markdown, model_options=None, *, question=''):
     if not markdown.strip():
@@ -317,9 +355,10 @@ def generate(markdown, model_options=None, *, question=''):
         valid = []
         seen = set()
         anchor_ids = {x['line'] for x in anchors}
+        citation_numbers = _published_citations(markdown)
         for figure in output.figures:
             try:
-                figure = validate_figure(figure, anchor_ids)
+                figure = validate_figure(figure, anchor_ids, citation_numbers)
                 if figure['id'] in seen:
                     raise ValueError('duplicate')
                 seen.add(figure['id'])
